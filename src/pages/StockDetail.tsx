@@ -92,6 +92,7 @@ export const StockDetail: React.FC = () => {
     bollinger: false,
     macd: false,
     kd: false,
+    instCost: true,
   });
   const [isAdjusted, setIsAdjusted] = useState(false);
   const [activeStrategy, setActiveStrategy] = useState(SIGNAL_STRATEGIES[0].id);
@@ -255,23 +256,38 @@ export const StockDetail: React.FC = () => {
                 還原K線
               </label>
               <div className="hidden sm:block h-4 w-px bg-gray-300 dark:bg-gray-600 mx-1"></div>
-              {['ma', 'bollinger', 'macd'].map((key) => (
-                <label key={key} className="flex items-center gap-1.5 text-xs sm:text-sm cursor-pointer capitalize dark:text-gray-300">
-                  <input 
-                    type="checkbox" 
-                    checked={(indicators as any)[key]} 
-                    onChange={e => setIndicators({...indicators, [key]: e.target.checked})}
-                    className="rounded text-blue-600"
-                  />
-                  {key === 'ma' ? '均線' : key === 'bollinger' ? '布林' : 'MACD'}
-                </label>
-              ))}
+              {['ma', 'instCost', 'bollinger'].map((key) => {
+                const isInstDisabled = key === 'instCost' && timeframe !== 'D';
+                return (
+                  <label
+                    key={key}
+                    title={isInstDisabled ? '外投成本線僅支援日線顯示' : undefined}
+                    className={`flex items-center gap-1.5 text-xs sm:text-sm dark:text-gray-300 ${
+                      isInstDisabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
+                    }`}
+                  >
+                    <input 
+                      type="checkbox" 
+                      checked={(indicators as any)[key]} 
+                      disabled={isInstDisabled}
+                      onChange={e => setIndicators({...indicators, [key]: e.target.checked})}
+                      className="rounded text-blue-600"
+                    />
+                    {key === 'ma'
+                      ? '均線'
+                      : key === 'instCost'
+                      ? '外投成本'
+                      : '布林'}
+                  </label>
+                );
+              })}
             </div>
           </div>
         </div>
         <div className="bg-white dark:bg-gray-800 p-2.5 sm:p-4 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 mb-6 sm:mb-8">
            <KLineChart 
              data={displayCandles} 
+             institutional={timeframe === 'D' ? displayInstitutional : undefined}
              indicators={indicators} 
              markers={markers} 
              initialVisibleBars={initialVisibleBars}

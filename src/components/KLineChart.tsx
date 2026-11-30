@@ -8,17 +8,21 @@ import {
   createSeriesMarkers
 } from 'lightweight-charts';
 import type { IChartApi, ISeriesApi, Time, SeriesMarker, ISeriesMarkersPluginApi } from 'lightweight-charts';
-import type { StockCandle } from '../api';
+import type { StockCandle, InstitutionalData } from '../api';
 import { SMA, BollingerBands, MACD } from 'technicalindicators';
 import { type ChartSyncController, UNIFIED_PRICE_SCALE_WIDTH } from '../utils/chartSync';
 
+export type SubPaneIndicator = 'volume' | 'macd' | 'kd';
+
 interface KLineChartProps {
   data: StockCandle[];
+  institutional?: InstitutionalData[];
   indicators: {
     ma: boolean;
     bollinger: boolean;
-    macd: boolean;
-    kd: boolean;
+    macd?: boolean;
+    kd?: boolean;
+    instCost?: boolean;
   };
   markers?: SeriesMarker<Time>[];
   onLoadMore?: () => void;
@@ -27,6 +31,7 @@ interface KLineChartProps {
   syncController?: ChartSyncController;
   syncId?: string;
   volumeMode?: 'shares' | 'value';
+  defaultSubPane?: SubPaneIndicator;
 }
 
 interface BarIndicatorSnapshot {
@@ -48,6 +53,10 @@ interface BarIndicatorSnapshot {
   macd?: number;
   macdSignal?: number;
   macdHist?: number;
+  kdK?: number;
+  kdD?: number;
+  instCost12?: number;
+  instCost60?: number;
 }
 
 const formatNum = (val?: number) => {
@@ -72,6 +81,7 @@ const formatVol = (vol: number, mode: 'shares' | 'value' = 'shares') => {
 
 export const KLineChart: React.FC<KLineChartProps> = ({ 
   data, 
+  institutional,
   indicators, 
   markers, 
   onLoadMore, 
@@ -80,15 +90,17 @@ export const KLineChart: React.FC<KLineChartProps> = ({
   syncController,
   syncId = 'kline',
   volumeMode = 'shares',
+  defaultSubPane = 'volume',
 }) => {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
-  const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
   const candlestickSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const maSeriesRefs = useRef<ISeriesApi<'Line'>[]>([]);
   const bbSeriesRefs = useRef<ISeriesApi<'Line'>[]>([]);
-  const macdSeriesRefs = useRef<{ hist: ISeriesApi<'Histogram'>; sig: ISeriesApi<'Line'> } | null>(null);
+  const instCostSeriesRefs = useRef<ISeriesApi<'Line'>[]>([]);
+  const subPaneSeriesRefs = useRef<ISeriesApi<any>[]>([]);
+  const activeSubPaneTypeRef = useRef<SubPaneIndicator | null>(null);
   const dataMapRef = useRef<Map<string, StockCandle>>(new Map());
   const isLoadingMoreRef = useRef(false);
   const onLoadMoreRef = useRef(onLoadMore);
@@ -99,6 +111,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
   const isUpdatingSeriesRef = useRef<boolean>(false);
 
   const [hoveredDate, setHoveredDate] = useState<string | null>(null);
+  const [subPane, setSubPane] = useState<SubPaneIndicator>(defaultSubPane);
 
   useEffect(() => {
     onLoadMoreRef.current = onLoadMore;
@@ -122,6 +135,76 @@ export const KLineChart: React.FC<KLineChartProps> = ({
   }, []);
 
   const isDarkMode = propDarkMode !== undefined ? propDarkMode : internalDarkMode;
+
+  // 計算外資＋投信 12 日 / 60 日滾動加權平均買進成本價（與後端外投本比公式對齊）
+  const instCostSeriesData = useMemo(() => {
+    const cost12: (number | undefined)[] = [];
+    const cost60: (number | undefined)[] = [];
+    if (!data || data.length === 0 || !institutional || institutional.length === 0) {
+      return { cost12, cost60 };
+    }
+
+    const instMap = new Map<string, number>();
+    for (const item of institutional) {
+      const shares = (Number(item.netForeign) || 0) + (Number(item.netTrust) || 0);
+      instMap.set(item.date, shares);
+    }
+
+    const getAvgPrice = (c: StockCandle) =>
+      c.open > 0 && c.high > 0 && c.low > 0 ? (c.open + c.high + c.low + c.close) / 4 : c.close;
+
+    const calcRolling = (endIdx: number, windowSize: number): number | undefined => {
+      let totalBuyShares = 0;
+      let totalBuyAmount = 0;
+      const startIdx = Math.max(0, endIdx - windowSize + 1);
+      for (let j = startIdx; j <= endIdx; j++) {
+        const shares = instMap.get(data[j].date) || 0;
+        if (shares > 0) {
+          totalBuyShares += shares;
+          totalBuyAmount += shares * getAvgPrice(data[j]);
+        }
+      }
+      return totalBuyShares > 0 ? Number((totalBuyAmount / totalBuyShares).toFixed(2)) : undefined;
+    };
+
+    for (let i = 0; i < data.length; i++) {
+      cost12.push(calcRolling(i, 12));
+      cost60.push(calcRolling(i, 60));
+    }
+
+    return { cost12, cost60 };
+  }, [data, institutional]);
+
+  // 計算台灣標準 KD(9, 3, 3) 指標數列（K = 2/3 前K + 1/3 RSV，D = 2/3 前D + 1/3 K）
+  const kdSeriesData = useMemo(() => {
+    const kArr: (number | undefined)[] = [];
+    const dArr: (number | undefined)[] = [];
+    if (!data || data.length === 0) return { kArr, dArr };
+
+    let prevK = 50;
+    let prevD = 50;
+    for (let i = 0; i < data.length; i++) {
+      if (i < 8) {
+        kArr.push(undefined);
+        dArr.push(undefined);
+        continue;
+      }
+      let highest = -Infinity;
+      let lowest = Infinity;
+      for (let j = i - 8; j <= i; j++) {
+        if (data[j].high > highest) highest = data[j].high;
+        if (data[j].low < lowest) lowest = data[j].low;
+      }
+      const rsv = highest > lowest ? ((data[i].close - lowest) / (highest - lowest)) * 100 : 50;
+      const k = (2 / 3) * prevK + (1 / 3) * rsv;
+      const d = (2 / 3) * prevD + (1 / 3) * k;
+      prevK = k;
+      prevD = d;
+      kArr.push(Number(k.toFixed(2)));
+      dArr.push(Number(d.toFixed(2)));
+    }
+    return { kArr, dArr };
+  }, [data]);
 
   // 計算每一期的開高低收與各項指標數值供頂部彩色圖例列即時顯示
   const snapshotMap = useMemo(() => {
@@ -182,23 +265,32 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         macd: macdItem?.MACD,
         macdSignal: macdItem?.signal,
         macdHist: macdItem?.histogram,
+        kdK: kdSeriesData.kArr[i],
+        kdD: kdSeriesData.dArr[i],
+        instCost12: instCostSeriesData.cost12[i],
+        instCost60: instCostSeriesData.cost60[i],
       });
     }
 
     return map;
-  }, [data]);
+  }, [data, instCostSeriesData, kdSeriesData]);
 
   // Initial Chart Creation
   useEffect(() => {
     if (!chartContainerRef.current) return;
 
-    const getResponsiveHeight = (width: number) => (width < 640 ? 310 : 440);
+    const getResponsiveHeight = (width: number) => (width < 640 ? 380 : 500);
     const initialWidth = chartContainerRef.current.clientWidth;
 
     const chart = createChart(chartContainerRef.current, {
       layout: {
         background: { type: ColorType.Solid, color: 'transparent' },
         textColor: isDarkMode ? '#9ca3af' : '#64748b',
+        panes: {
+          separatorColor: isDarkMode ? '#374151' : '#e2e8f0',
+          separatorHoverColor: isDarkMode ? '#4b5563' : '#cbd5e1',
+          enableResize: true,
+        },
       },
       width: initialWidth,
       height: getResponsiveHeight(initialWidth),
@@ -220,22 +312,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
 
     chartRef.current = chart;
 
-    // 建立常駐的主圖 Series（成交量與 K 線），關閉副圖在右側價格軸的數值標籤避免遮擋
-    const volumeSeries = chart.addSeries(HistogramSeries, {
-      color: '#26a69a',
-      priceFormat: { type: 'volume' },
-      priceScaleId: '',
-      lastValueVisible: false,
-      priceLineVisible: false,
-    });
-    volumeSeries.priceScale().applyOptions({
-      scaleMargins: {
-        top: 0.8,
-        bottom: 0,
-      },
-    });
-    volumeSeriesRef.current = volumeSeries;
-
+    // 建立主圖 K 線 Series（Pane 0）；副圖（成交量 / MACD / KD）獨立放在 Pane 1
     const candlestickSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#ef4444',
       downColor: '#22c55e',
@@ -243,11 +320,11 @@ export const KLineChart: React.FC<KLineChartProps> = ({
       wickUpColor: '#ef4444',
       wickDownColor: '#22c55e',
       priceLineVisible: false,
-    });
+    }, 0);
     candlestickSeries.priceScale().applyOptions({
       scaleMargins: {
-        top: 0.08,
-        bottom: 0.25,
+        top: 0.06,
+        bottom: 0.06,
       },
     });
     candlestickSeriesRef.current = candlestickSeries;
@@ -286,12 +363,13 @@ export const KLineChart: React.FC<KLineChartProps> = ({
 
     return () => {
       window.removeEventListener('resize', handleResize);
-      volumeSeriesRef.current = null;
       candlestickSeriesRef.current = null;
       markersPluginRef.current = null;
       maSeriesRefs.current = [];
       bbSeriesRefs.current = [];
-      macdSeriesRefs.current = null;
+      instCostSeriesRefs.current = [];
+      subPaneSeriesRefs.current = [];
+      activeSubPaneTypeRef.current = null;
       if (chartRef.current) {
         try {
           chartRef.current.remove();
@@ -321,6 +399,11 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         layout: {
           background: { type: ColorType.Solid, color: 'transparent' },
           textColor: isDarkMode ? '#9ca3af' : '#64748b',
+          panes: {
+            separatorColor: isDarkMode ? '#374151' : '#e2e8f0',
+            separatorHoverColor: isDarkMode ? '#4b5563' : '#cbd5e1',
+            enableResize: true,
+          },
         },
         grid: {
           vertLines: { color: isDarkMode ? '#1f2937' : '#f1f5f9' },
@@ -336,15 +419,20 @@ export const KLineChart: React.FC<KLineChartProps> = ({
           minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
         },
       });
+      if (chartRef.current.panes().length > 1) {
+        chartRef.current.priceScale('right', 1).applyOptions({
+          borderColor: isDarkMode ? '#374151' : '#e2e8f0',
+          minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
+        });
+      }
     }
   }, [isDarkMode]);
 
   // Update Data and Indicators (直接對現有 Series 呼叫 setData，讓 lightweight-charts 原生保留時間軸偏移與拖曳狀態)
   useEffect(() => {
     const chart = chartRef.current;
-    const volumeSeries = volumeSeriesRef.current;
     const candlestickSeries = candlestickSeriesRef.current;
-    if (!chart || !volumeSeries || !candlestickSeries || data.length === 0) return;
+    if (!chart || !candlestickSeries || data.length === 0) return;
 
     const map = new Map<string, StockCandle>();
     for (const item of data) {
@@ -370,15 +458,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     isUpdatingSeriesRef.current = true;
 
     try {
-      // 1. 更新成交量與 K 線資料
-      volumeSeries.setData(
-        data.map((d) => ({
-          time: d.date as Time,
-          value: d.volume,
-          color: d.close >= d.open ? 'rgba(239, 68, 68, 0.5)' : 'rgba(34, 197, 94, 0.5)',
-        }))
-      );
-
+      // 1. 更新主圖 K 線與訊號標記 (Pane 0)
       candlestickSeries.setData(
         data.map((d) => ({
           time: d.date as Time,
@@ -469,53 +549,218 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         bbSeriesRefs.current = [];
       }
 
-      // 4. 更新 MACD 指標 (關閉右側標籤與橫線)
-      if (indicators.macd) {
-        const macdData = MACD.calculate({
-          values: closePrices,
-          fastPeriod: 12,
-          slowPeriod: 26,
-          signalPeriod: 9,
-          SimpleMAOscillator: false,
-          SimpleMASignal: false,
+      // 4. 更新外投大戶成本均價線 (12 日短波段 + 60 日季成本，虛線呈現)
+      if (indicators.instCost && institutional && institutional.length > 0) {
+        if (instCostSeriesRefs.current.length === 0) {
+          const line12 = chart.addSeries(LineSeries, {
+            color: '#06b6d4',
+            lineWidth: 2,
+            lineStyle: 2,
+            lastValueVisible: false,
+            priceLineVisible: false,
+          });
+          const line60 = chart.addSeries(LineSeries, {
+            color: '#f97316',
+            lineWidth: 2,
+            lineStyle: 2,
+            lastValueVisible: false,
+            priceLineVisible: false,
+          });
+          instCostSeriesRefs.current = [line12, line60];
+        }
+        instCostSeriesRefs.current[0].setData(
+          data.map((d, i) =>
+            instCostSeriesData.cost12[i] !== undefined
+              ? { time: d.date as Time, value: instCostSeriesData.cost12[i]! }
+              : { time: d.date as Time }
+          )
+        );
+        instCostSeriesRefs.current[1].setData(
+          data.map((d, i) =>
+            instCostSeriesData.cost60[i] !== undefined
+              ? { time: d.date as Time, value: instCostSeriesData.cost60[i]! }
+              : { time: d.date as Time }
+          )
+        );
+      } else if (instCostSeriesRefs.current.length > 0) {
+        instCostSeriesRefs.current.forEach((s) => {
+          try {
+            chart.removeSeries(s);
+          } catch (e) {}
         });
-        if (macdData && macdData.length > 0) {
-          chart.priceScale('left').applyOptions({ visible: true, scaleMargins: { top: 0.8, bottom: 0 } });
-          if (!macdSeriesRefs.current) {
-            const hist = chart.addSeries(HistogramSeries, {
-              color: '#2962FF',
-              priceScaleId: 'left',
+        instCostSeriesRefs.current = [];
+      }
+
+      // 5. 更新獨立副圖窗格 (Pane 1)：支援 成交量 / 標準 MACD / 台灣標準 KD 切換
+      if (activeSubPaneTypeRef.current !== subPane) {
+        subPaneSeriesRefs.current.forEach((s) => {
+          try {
+            chart.removeSeries(s);
+          } catch (e) {}
+        });
+        subPaneSeriesRefs.current = [];
+        activeSubPaneTypeRef.current = subPane;
+      }
+
+      if (subPane === 'volume') {
+        if (subPaneSeriesRefs.current.length === 0) {
+          const volSeries = chart.addSeries(
+            HistogramSeries,
+            {
+              color: '#26a69a',
+              priceFormat: { type: 'volume' },
               lastValueVisible: false,
               priceLineVisible: false,
-            });
-            const sig = chart.addSeries(LineSeries, {
+            },
+            1
+          );
+          subPaneSeriesRefs.current = [volSeries];
+        }
+        subPaneSeriesRefs.current[0].setData(
+          data.map((d) => ({
+            time: d.date as Time,
+            value: d.volume,
+            color: d.close >= d.open ? 'rgba(239, 68, 68, 0.65)' : 'rgba(34, 197, 94, 0.65)',
+          }))
+        );
+      } else if (subPane === 'macd') {
+        if (subPaneSeriesRefs.current.length === 0) {
+          const oscSeries = chart.addSeries(
+            HistogramSeries,
+            {
+              lastValueVisible: false,
+              priceLineVisible: false,
+            },
+            1
+          );
+          const difSeries = chart.addSeries(
+            LineSeries,
+            {
+              color: '#2962FF',
+              lineWidth: 1,
+              lastValueVisible: false,
+              priceLineVisible: false,
+            },
+            1
+          );
+          const deaSeries = chart.addSeries(
+            LineSeries,
+            {
               color: '#FF6D00',
               lineWidth: 1,
-              priceScaleId: 'left',
               lastValueVisible: false,
               priceLineVisible: false,
-            });
-            macdSeriesRefs.current = { hist, sig };
-          }
+            },
+            1
+          );
+          subPaneSeriesRefs.current = [oscSeries, difSeries, deaSeries];
+        }
+
+        const macdData =
+          closePrices.length >= 26
+            ? MACD.calculate({
+                values: closePrices,
+                fastPeriod: 12,
+                slowPeriod: 26,
+                signalPeriod: 9,
+                SimpleMAOscillator: false,
+                SimpleMASignal: false,
+              })
+            : [];
+
+        if (macdData.length > 0) {
           const diff = data.length - macdData.length;
-          macdSeriesRefs.current.hist.setData(
+          subPaneSeriesRefs.current[0].setData(
             macdData.map((v, i) => ({
               time: data[i + diff].date as Time,
-              value: v.MACD || 0,
-              color: (v.MACD || 0) > 0 ? '#ef4444' : '#22c55e',
+              value: v.histogram ?? 0,
+              color: (v.histogram ?? 0) >= 0 ? 'rgba(239, 68, 68, 0.75)' : 'rgba(34, 197, 94, 0.75)',
             }))
           );
-          macdSeriesRefs.current.sig.setData(
-            macdData.map((v, i) => ({ time: data[i + diff].date as Time, value: v.signal || 0 }))
+          subPaneSeriesRefs.current[1].setData(
+            macdData.map((v, i) =>
+              v.MACD !== undefined
+                ? { time: data[i + diff].date as Time, value: v.MACD }
+                : { time: data[i + diff].date as Time }
+            )
           );
+          subPaneSeriesRefs.current[2].setData(
+            macdData.map((v, i) =>
+              v.signal !== undefined
+                ? { time: data[i + diff].date as Time, value: v.signal }
+                : { time: data[i + diff].date as Time }
+            )
+          );
+        } else {
+          subPaneSeriesRefs.current.forEach((s) => s.setData([]));
         }
-      } else if (macdSeriesRefs.current) {
-        try {
-          chart.removeSeries(macdSeriesRefs.current.hist);
-          chart.removeSeries(macdSeriesRefs.current.sig);
-          chart.priceScale('left').applyOptions({ visible: false });
-        } catch (e) {}
-        macdSeriesRefs.current = null;
+      } else if (subPane === 'kd') {
+        if (subPaneSeriesRefs.current.length === 0) {
+          const kSeries = chart.addSeries(
+            LineSeries,
+            {
+              color: '#f59e0b',
+              lineWidth: 2,
+              lastValueVisible: false,
+              priceLineVisible: false,
+            },
+            1
+          );
+          kSeries.createPriceLine({
+            price: 80,
+            color: 'rgba(239, 68, 68, 0.45)',
+            lineWidth: 1,
+            lineStyle: 2,
+            axisLabelVisible: false,
+            title: '',
+          });
+          kSeries.createPriceLine({
+            price: 20,
+            color: 'rgba(34, 197, 94, 0.45)',
+            lineWidth: 1,
+            lineStyle: 2,
+            axisLabelVisible: false,
+            title: '',
+          });
+          const dSeries = chart.addSeries(
+            LineSeries,
+            {
+              color: '#a855f7',
+              lineWidth: 2,
+              lastValueVisible: false,
+              priceLineVisible: false,
+            },
+            1
+          );
+          subPaneSeriesRefs.current = [kSeries, dSeries];
+        }
+
+        subPaneSeriesRefs.current[0].setData(
+          data.map((d, i) =>
+            kdSeriesData.kArr[i] !== undefined
+              ? { time: d.date as Time, value: kdSeriesData.kArr[i]! }
+              : { time: d.date as Time }
+          )
+        );
+        subPaneSeriesRefs.current[1].setData(
+          data.map((d, i) =>
+            kdSeriesData.dArr[i] !== undefined
+              ? { time: d.date as Time, value: kdSeriesData.dArr[i]! }
+              : { time: d.date as Time }
+          )
+        );
+      }
+
+      // 統一主圖與副圖窗格高度比例及右軸對齊寬度
+      const panes = chart.panes();
+      if (panes.length > 1) {
+        panes[0].setStretchFactor(0.72);
+        panes[1].setStretchFactor(0.28);
+        chart.priceScale('right', 1).applyOptions({
+          borderColor: isDarkMode ? '#374151' : '#e2e8f0',
+          minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
+          scaleMargins: { top: 0.12, bottom: 0.08 },
+        });
       }
 
       // 5. 僅在初次載入或切換不同標的/週期時設定預設可視區間
@@ -560,7 +805,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     } finally {
       isUpdatingSeriesRef.current = false;
     }
-  }, [data, indicators.ma, indicators.bollinger, indicators.macd, indicators.kd, markers, initialVisibleBars, syncController]);
+  }, [data, institutional, instCostSeriesData, kdSeriesData, subPane, isDarkMode, indicators.ma, indicators.bollinger, indicators.instCost, markers, initialVisibleBars, syncController]);
 
   const activeDate = hoveredDate || (data.length > 0 ? data[data.length - 1].date : null);
   const activeSnap = activeDate ? snapshotMap.get(activeDate) : null;
@@ -622,26 +867,102 @@ export const KLineChart: React.FC<KLineChartProps> = ({
               </>
             )}
 
+            {indicators.instCost && institutional && institutional.length > 0 && (
+              <>
+                <span className="inline-flex items-center gap-1" style={{ color: '#06b6d4' }}>
+                  <span className="inline-block w-3 h-0 border-b-2 border-dashed" style={{ borderColor: '#06b6d4' }} />
+                  外投12日:{' '}
+                  <strong>
+                    {formatNum(activeSnap.instCost12)}
+                    {activeSnap.instCost12 && activeSnap.instCost12 > 0
+                      ? ` (${(((activeSnap.close - activeSnap.instCost12) / activeSnap.instCost12) * 100) >= 0 ? '+' : ''}${(((activeSnap.close - activeSnap.instCost12) / activeSnap.instCost12) * 100).toFixed(1)}%)`
+                      : ''}
+                  </strong>
+                </span>
+                <span className="inline-flex items-center gap-1" style={{ color: '#f97316' }}>
+                  <span className="inline-block w-3 h-0 border-b-2 border-dashed" style={{ borderColor: '#f97316' }} />
+                  外投60日:{' '}
+                  <strong>
+                    {formatNum(activeSnap.instCost60)}
+                    {activeSnap.instCost60 && activeSnap.instCost60 > 0
+                      ? ` (${(((activeSnap.close - activeSnap.instCost60) / activeSnap.instCost60) * 100) >= 0 ? '+' : ''}${(((activeSnap.close - activeSnap.instCost60) / activeSnap.instCost60) * 100).toFixed(1)}%)`
+                      : ''}
+                  </strong>
+                </span>
+              </>
+            )}
+
             {indicators.bollinger && (
               <span className="inline-flex items-center gap-1.5 text-sky-600 dark:text-sky-400">
                 <span className="inline-block w-2.5 h-0.5 border-b border-dashed border-sky-500" />
                 BB(20,2) 上:<strong>{formatNum(activeSnap.bbUpper)}</strong> 中:<strong>{formatNum(activeSnap.bbMiddle)}</strong> 下:<strong>{formatNum(activeSnap.bbLower)}</strong>
               </span>
             )}
+          </div>
+        </div>
+      )}
 
-            {indicators.macd && (
-              <span className="inline-flex items-center gap-2">
+      {/* 副圖切換列（成交量 / MACD / KD）＋ 當前副圖即時數值 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 mb-1 text-[11px] sm:text-xs">
+        <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700/80 p-0.5 rounded-lg">
+          {(
+            [
+              { id: 'volume' as const, label: volumeMode === 'value' ? '成交額' : '成交量' },
+              { id: 'macd' as const, label: 'MACD' },
+              { id: 'kd' as const, label: 'KD' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubPane(tab.id)}
+              className={`px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-semibold transition-all cursor-pointer ${
+                subPane === tab.id
+                  ? 'bg-white dark:bg-gray-600 text-blue-600 dark:text-blue-400 shadow-xs'
+                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {activeSnap && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-medium">
+            {subPane === 'volume' && (
+              <span className="text-gray-500 dark:text-gray-400">
+                {volumeMode === 'value' ? '成交額' : '成交量'}：
+                <strong className="text-gray-800 dark:text-gray-200">
+                  {formatVol(activeSnap.volume, volumeMode)}
+                </strong>
+              </span>
+            )}
+            {subPane === 'macd' && (
+              <>
                 <span style={{ color: '#2962FF' }}>
                   DIF: <strong>{activeSnap.macd !== undefined ? activeSnap.macd.toFixed(2) : '-'}</strong>
                 </span>
                 <span style={{ color: '#FF6D00' }}>
                   DEA: <strong>{activeSnap.macdSignal !== undefined ? activeSnap.macdSignal.toFixed(2) : '-'}</strong>
                 </span>
-              </span>
+                <span className={(activeSnap.macdHist ?? 0) >= 0 ? 'text-red-500' : 'text-emerald-500'}>
+                  OSC: <strong>{activeSnap.macdHist !== undefined ? activeSnap.macdHist.toFixed(2) : '-'}</strong>
+                </span>
+              </>
+            )}
+            {subPane === 'kd' && (
+              <>
+                <span style={{ color: '#f59e0b' }}>
+                  K(9): <strong>{activeSnap.kdK !== undefined ? activeSnap.kdK.toFixed(2) : '-'}</strong>
+                </span>
+                <span style={{ color: '#a855f7' }}>
+                  D(9): <strong>{activeSnap.kdD !== undefined ? activeSnap.kdD.toFixed(2) : '-'}</strong>
+                </span>
+              </>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       <div ref={chartContainerRef} className="w-full" />
     </div>
