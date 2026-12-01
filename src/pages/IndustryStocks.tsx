@@ -14,7 +14,20 @@ import {
   fetchConceptStocks,
   type ConceptStockItem,
 } from '../api';
+import {
+  useSmartBack,
+  useScrollRestoration,
+  getPageCache,
+  setPageCache,
+} from '../utils/navigation';
 import clsx from 'clsx';
+
+interface CachedCategoryStocks {
+  title: string;
+  stocks: ConceptStockItem[];
+  lastDate: string;
+  activeCount: number;
+}
 
 const PAGE_SIZE = 30;
 
@@ -32,38 +45,85 @@ export const IndustryStocks = () => {
   const isConceptMode = Boolean(rawConceptId);
   const industry = rawIndustry ? decodeURIComponent(rawIndustry) : '';
   const conceptId = rawConceptId ? decodeURIComponent(rawConceptId) : '';
+  const cacheKey = isConceptMode
+    ? `category_stocks:concept:${conceptId}`
+    : `category_stocks:industry:${industry}`;
+  const visibleCountKey = `visible_count:${cacheKey}`;
+  const backUrl = isConceptMode ? '/industries?tab=concepts' : '/industries';
+  const handleBack = useSmartBack(backUrl);
 
-  const [title, setTitle] = useState<string>(isConceptMode ? '' : industry);
-  const [stocks, setStocks] = useState<ConceptStockItem[]>([]);
-  const [lastDate, setLastDate] = useState<string>('');
-  const [activeCount, setActiveCount] = useState<number>(0);
-  const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const initialCache = getPageCache<CachedCategoryStocks>(cacheKey);
+
+  const [title, setTitle] = useState<string>(
+    initialCache?.title || (isConceptMode ? '' : industry)
+  );
+  const [stocks, setStocks] = useState<ConceptStockItem[]>(initialCache?.stocks || []);
+  const [lastDate, setLastDate] = useState<string>(initialCache?.lastDate || '');
+  const [activeCount, setActiveCount] = useState<number>(initialCache?.activeCount || 0);
+  const [visibleCount, setVisibleCount] = useState<number>(() => {
+    try {
+      const saved = Number(sessionStorage.getItem(visibleCountKey));
+      if (Number.isFinite(saved) && saved >= PAGE_SIZE) return saved;
+    } catch {
+      // 忽略錯誤
+    }
+    return PAGE_SIZE;
+  });
+  const [isLoading, setIsLoading] = useState<boolean>(!initialCache);
   const [error, setError] = useState<string | null>(null);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const rafLockRef = useRef<boolean>(false);
 
-  const loadStocks = useCallback(async () => {
+  const loadStocks = useCallback(async (forceRefresh = false) => {
     if (isConceptMode && !conceptId) return;
     if (!isConceptMode && !industry) return;
 
+    if (!forceRefresh) {
+      const cached = getPageCache<CachedCategoryStocks>(cacheKey);
+      if (cached) {
+        setTitle(cached.title);
+        setStocks(cached.stocks);
+        setLastDate(cached.lastDate);
+        setActiveCount(cached.activeCount);
+        setError(null);
+        setIsLoading(false);
+        return;
+      }
+    }
+
     setIsLoading(true);
     setError(null);
-    setVisibleCount(PAGE_SIZE);
+    if (forceRefresh) {
+      setVisibleCount(PAGE_SIZE);
+    }
     try {
       if (isConceptMode) {
         const res = await fetchConceptStocks(conceptId);
-        setTitle(res.name || conceptId);
-        setStocks(res.data);
-        setLastDate(res.lastDate);
-        setActiveCount(res.activeCount);
+        const payload: CachedCategoryStocks = {
+          title: res.name || conceptId,
+          stocks: res.data,
+          lastDate: res.lastDate,
+          activeCount: res.activeCount,
+        };
+        setPageCache(cacheKey, payload);
+        setTitle(payload.title);
+        setStocks(payload.stocks);
+        setLastDate(payload.lastDate);
+        setActiveCount(payload.activeCount);
       } else {
-        setTitle(industry);
         const res = await fetchIndustryStocks(industry);
-        setStocks(res.data);
-        setLastDate(res.lastDate);
-        setActiveCount(res.activeCount);
+        const payload: CachedCategoryStocks = {
+          title: industry,
+          stocks: res.data,
+          lastDate: res.lastDate,
+          activeCount: res.activeCount,
+        };
+        setPageCache(cacheKey, payload);
+        setTitle(payload.title);
+        setStocks(payload.stocks);
+        setLastDate(payload.lastDate);
+        setActiveCount(payload.activeCount);
       }
     } catch (e) {
       console.error('Failed to load category stocks:', e);
@@ -71,11 +131,21 @@ export const IndustryStocks = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [isConceptMode, conceptId, industry]);
+  }, [isConceptMode, conceptId, industry, cacheKey]);
 
   useEffect(() => {
-    loadStocks();
+    loadStocks(false);
   }, [loadStocks]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(visibleCountKey, String(visibleCount));
+    } catch {
+      // 忽略錯誤
+    }
+  }, [visibleCountKey, visibleCount]);
+
+  useScrollRestoration(cacheKey, !isLoading && stocks.length > 0);
 
   const hasMore = visibleCount < stocks.length;
 
@@ -101,20 +171,20 @@ export const IndustryStocks = () => {
   }, [hasMore, isLoading, stocks.length]);
 
   const visibleStocks = stocks.slice(0, visibleCount);
-  const backUrl = isConceptMode ? '/industries?tab=concepts' : '/industries';
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 font-sans transition-colors duration-200 pb-12">
       <nav className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-20">
         <div className="max-w-4xl mx-auto px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <Link
-              to={backUrl}
-              className="p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 transition-colors shrink-0"
-              title="返回分類選股"
+            <button
+              type="button"
+              onClick={handleBack}
+              className="p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 transition-colors shrink-0 cursor-pointer"
+              title="返回上一頁"
             >
               <ArrowLeft size={20} />
-            </Link>
+            </button>
             <div className="min-w-0">
               <h1 className="text-base sm:text-xl font-bold tracking-tight text-gray-900 dark:text-white truncate">
                 {title || '個股列表'}
@@ -133,7 +203,7 @@ export const IndustryStocks = () => {
 
           <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={loadStocks}
+              onClick={() => loadStocks(true)}
               disabled={isLoading}
               title="重新整理"
               className="p-2 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
@@ -172,7 +242,7 @@ export const IndustryStocks = () => {
             <div className="p-10 text-center space-y-3">
               <p className="text-sm text-red-500 font-medium">{error}</p>
               <button
-                onClick={loadStocks}
+                onClick={() => loadStocks(true)}
                 className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition-colors cursor-pointer"
               >
                 重新載入

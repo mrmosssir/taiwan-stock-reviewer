@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Flame,
@@ -17,7 +17,26 @@ import {
   type IndustryCategoryItem,
   type ConceptCategoryItem,
 } from '../api';
+import {
+  useSmartBack,
+  useScrollRestoration,
+  getPageCache,
+  setPageCache,
+} from '../utils/navigation';
 import clsx from 'clsx';
+
+interface CachedIndustriesData {
+  industries: IndustryCategoryItem[];
+  date: string;
+}
+
+interface CachedConceptsData {
+  concepts: ConceptCategoryItem[];
+  date: string;
+}
+
+const INDUSTRIES_CACHE_KEY = 'industries_overview';
+const CONCEPTS_CACHE_KEY = 'concepts_overview';
 
 type TabKey = 'industries' | 'concepts';
 type SortKey = 'active' | 'flow' | 'change';
@@ -25,27 +44,68 @@ type ConceptKindFilter = 'all' | 'theme' | 'chain';
 
 export const Industries = () => {
   const navigate = useNavigate();
+  const handleBack = useSmartBack('/');
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab: TabKey = searchParams.get('tab') === 'concepts' ? 'concepts' : 'industries';
+  const rawSort = searchParams.get('sort');
+  const initialSort: SortKey =
+    rawSort === 'change' || (rawSort === 'flow' && initialTab === 'industries') ? rawSort : 'active';
+  const rawKind = searchParams.get('kind');
+  const initialKind: ConceptKindFilter =
+    rawKind === 'theme' || rawKind === 'chain' ? rawKind : 'all';
+  const initialKeyword = searchParams.get('q') || '';
+
+  const cachedIndustries = getPageCache<CachedIndustriesData>(INDUSTRIES_CACHE_KEY);
+  const cachedConcepts = getPageCache<CachedConceptsData>(CONCEPTS_CACHE_KEY);
 
   const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
-  const [industries, setIndustries] = useState<IndustryCategoryItem[]>([]);
-  const [concepts, setConcepts] = useState<ConceptCategoryItem[]>([]);
-  const [industryDate, setIndustryDate] = useState<string>('');
-  const [conceptDate, setConceptDate] = useState<string>('');
-  const [isLoadingIndustries, setIsLoadingIndustries] = useState<boolean>(true);
+  const [industries, setIndustries] = useState<IndustryCategoryItem[]>(
+    cachedIndustries?.industries || []
+  );
+  const [concepts, setConcepts] = useState<ConceptCategoryItem[]>(
+    cachedConcepts?.concepts || []
+  );
+  const [industryDate, setIndustryDate] = useState<string>(cachedIndustries?.date || '');
+  const [conceptDate, setConceptDate] = useState<string>(cachedConcepts?.date || '');
+  const [isLoadingIndustries, setIsLoadingIndustries] = useState<boolean>(!cachedIndustries);
   const [isLoadingConcepts, setIsLoadingConcepts] = useState<boolean>(false);
-  const [conceptsLoaded, setConceptsLoaded] = useState<boolean>(false);
+  const [conceptsLoaded, setConceptsLoaded] = useState<boolean>(Boolean(cachedConcepts));
   const [error, setError] = useState<string | null>(null);
-  const [sortBy, setSortBy] = useState<SortKey>('active');
-  const [conceptKind, setConceptKind] = useState<ConceptKindFilter>('all');
-  const [keyword, setKeyword] = useState<string>('');
+  const [sortBy, setSortBy] = useState<SortKey>(initialSort);
+  const [conceptKind, setConceptKind] = useState<ConceptKindFilter>(initialKind);
+  const [keyword, setKeyword] = useState<string>(initialKeyword);
 
-  const loadIndustries = useCallback(async () => {
+  const syncQueryParams = useCallback(
+    (next: { tab: TabKey; sort: SortKey; kind: ConceptKindFilter; q: string }) => {
+      const params: Record<string, string> = {};
+      if (next.tab === 'concepts') params.tab = 'concepts';
+      if (next.sort !== 'active') params.sort = next.sort;
+      if (next.tab === 'concepts' && next.kind !== 'all') params.kind = next.kind;
+      if (next.q.trim()) params.q = next.q;
+      setSearchParams(params, { replace: true });
+    },
+    [setSearchParams]
+  );
+
+  const loadIndustries = useCallback(async (forceRefresh = false) => {
+    if (!forceRefresh) {
+      const cached = getPageCache<CachedIndustriesData>(INDUSTRIES_CACHE_KEY);
+      if (cached) {
+        setIndustries(cached.industries);
+        setIndustryDate(cached.date);
+        setIsLoadingIndustries(false);
+        return;
+      }
+    }
+
     setIsLoadingIndustries(true);
     setError(null);
     try {
       const res = await fetchIndustries();
+      setPageCache<CachedIndustriesData>(INDUSTRIES_CACHE_KEY, {
+        industries: res.industries,
+        date: res.date,
+      });
       setIndustries(res.industries);
       setIndustryDate(res.date);
     } catch (e: any) {
@@ -56,11 +116,26 @@ export const Industries = () => {
     }
   }, []);
 
-  const loadConcepts = useCallback(async () => {
+  const loadConcepts = useCallback(async (forceRefresh = false) => {
+    if (!forceRefresh) {
+      const cached = getPageCache<CachedConceptsData>(CONCEPTS_CACHE_KEY);
+      if (cached) {
+        setConcepts(cached.concepts);
+        setConceptDate(cached.date);
+        setConceptsLoaded(true);
+        setIsLoadingConcepts(false);
+        return;
+      }
+    }
+
     setIsLoadingConcepts(true);
     setError(null);
     try {
       const res = await fetchConcepts();
+      setPageCache<CachedConceptsData>(CONCEPTS_CACHE_KEY, {
+        concepts: res.concepts,
+        date: res.date,
+      });
       setConcepts(res.concepts);
       setConceptDate(res.date);
       setConceptsLoaded(true);
@@ -73,35 +148,54 @@ export const Industries = () => {
   }, []);
 
   useEffect(() => {
-    loadIndustries();
+    loadIndustries(false);
   }, [loadIndustries]);
 
   useEffect(() => {
     if (activeTab === 'concepts' && !conceptsLoaded) {
-      loadConcepts();
+      loadConcepts(false);
     }
   }, [activeTab, conceptsLoaded, loadConcepts]);
 
   const handleTabChange = (tab: TabKey) => {
+    const nextSort: SortKey = tab === 'concepts' && sortBy === 'flow' ? 'active' : sortBy;
     setActiveTab(tab);
     setKeyword('');
     setError(null);
-    if (tab === 'concepts' && sortBy === 'flow') {
-      setSortBy('active');
-    }
-    setSearchParams(tab === 'concepts' ? { tab: 'concepts' } : {}, { replace: true });
+    setSortBy(nextSort);
+    syncQueryParams({ tab, sort: nextSort, kind: conceptKind, q: '' });
+  };
+
+  const handleSortChange = (nextSort: SortKey) => {
+    setSortBy(nextSort);
+    syncQueryParams({ tab: activeTab, sort: nextSort, kind: conceptKind, q: keyword });
+  };
+
+  const handleConceptKindChange = (nextKind: ConceptKindFilter) => {
+    setConceptKind(nextKind);
+    syncQueryParams({ tab: activeTab, sort: sortBy, kind: nextKind, q: keyword });
+  };
+
+  const handleKeywordChange = (nextQ: string) => {
+    setKeyword(nextQ);
+    syncQueryParams({ tab: activeTab, sort: sortBy, kind: conceptKind, q: nextQ });
   };
 
   const handleRefresh = () => {
     if (activeTab === 'concepts') {
-      loadConcepts();
+      loadConcepts(true);
     } else {
-      loadIndustries();
+      loadIndustries(true);
     }
   };
 
   const isLoading = activeTab === 'concepts' ? isLoadingConcepts : isLoadingIndustries;
   const dataDate = activeTab === 'concepts' ? conceptDate : industryDate;
+
+  useScrollRestoration(
+    `industries:${activeTab}`,
+    !isLoading && (activeTab === 'concepts' ? concepts.length > 0 : industries.length > 0)
+  );
 
   const totalActiveCount = useMemo(
     () => industries.reduce((sum, item) => sum + item.activeCount, 0),
@@ -167,13 +261,14 @@ export const Industries = () => {
       <nav className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-20">
         <div className="max-w-5xl mx-auto px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <Link
-              to="/"
-              className="p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 transition-colors shrink-0"
-              title="返回首頁"
+            <button
+              type="button"
+              onClick={handleBack}
+              className="p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 transition-colors shrink-0 cursor-pointer"
+              title="返回上一頁"
             >
               <ArrowLeft size={20} />
-            </Link>
+            </button>
             <div className="flex items-center gap-1.5 sm:gap-2 text-indigo-600 dark:text-indigo-400 min-w-0">
               <LayoutGrid size={20} strokeWidth={2.5} className="shrink-0" />
               <h1 className="text-base sm:text-xl font-bold tracking-tight text-gray-900 dark:text-white truncate">
@@ -256,7 +351,7 @@ export const Industries = () => {
               ].map((opt) => (
                 <button
                   key={opt.id}
-                  onClick={() => setConceptKind(opt.id)}
+                  onClick={() => handleConceptKindChange(opt.id)}
                   className={clsx(
                     'px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer border',
                     conceptKind === opt.id
@@ -284,7 +379,7 @@ export const Industries = () => {
             <input
               type="text"
               value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
+              onChange={(e) => handleKeywordChange(e.target.value)}
               placeholder={activeTab === 'concepts' ? '搜尋概念股或產業鏈...' : '搜尋產業分類...'}
               className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
             />
@@ -304,7 +399,7 @@ export const Industries = () => {
             ).map((opt) => (
               <button
                 key={opt.id}
-                onClick={() => setSortBy(opt.id)}
+                onClick={() => handleSortChange(opt.id)}
                 className={clsx(
                   'px-3 py-1.5 rounded-lg transition-all cursor-pointer',
                   sortBy === opt.id

@@ -1,5 +1,4 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   RefreshCw,
@@ -33,6 +32,7 @@ import {
   getTaiwanMarketSession,
   verifyQuoteIsTodayOrLockHoliday,
 } from '../utils/tradingHours';
+import { useSmartBack } from '../utils/navigation';
 
 /**
  * 將加權指數 (t00) 盤中即時報價合併至歷史大盤 K 線陣列，並重算即時技術指標與多空分數
@@ -136,7 +136,7 @@ function mergeIntradayMarketQuote(
 }
 
 export const MarketOverview = () => {
-  const navigate = useNavigate();
+  const handleBack = useSmartBack('/');
   const [historyData, setHistoryData] = useState<MarketDailyRecord[]>([]);
   const [latestData, setLatestData] = useState<MarketDailyRecord | null>(null);
   const [intradayUpdatedAt, setIntradayUpdatedAt] = useState<string | null>(null);
@@ -391,9 +391,10 @@ export const MarketOverview = () => {
         <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <button
-              onClick={() => navigate('/')}
-              className="p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 dark:hover:text-white transition-colors shrink-0"
-              title="返回自選清單"
+              type="button"
+              onClick={handleBack}
+              className="p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 dark:hover:text-white transition-colors shrink-0 cursor-pointer"
+              title="返回上一頁"
             >
               <ArrowLeft size={20} />
             </button>

@@ -23,6 +23,7 @@ import { calculateSignals, SIGNAL_STRATEGIES } from '../utils/signals';
 import { aggregateCandles, aggregateInstitutional } from '../utils/resample';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useWatchlist } from '../context/WatchlistContext';
+import { useSmartBack } from '../utils/navigation';
 
 const WatchlistDropdown = ({ symbol }: { symbol: string }) => {
   const { folders, getFoldersContainingStock, addStockToFolder, removeStockFromFolder } = useWatchlist();
@@ -95,15 +96,20 @@ const SKELETON_CANDLES = [
 
 const SKELETON_VOLUMES = [38, 28, 52, 65, 34, 48, 30, 74, 58, 42, 36, 68, 46, 54, 62, 40];
 
-const StockDetailSkeleton = ({ symbol }: { symbol?: string }) => (
+const StockDetailSkeleton = ({ symbol, onBack }: { symbol?: string; onBack: () => void }) => (
   <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 pb-20 transition-colors duration-200">
     {/* 保留真實導覽列結構，避免深色模式閃白屏與返回鍵跳動 */}
     <nav className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-10">
       <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
         <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
-          <Link to="/" className="p-1.5 sm:p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0">
+          <button
+            type="button"
+            onClick={onBack}
+            title="返回上一頁"
+            className="p-1.5 sm:p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0 cursor-pointer"
+          >
             <ArrowLeft size={22} />
-          </Link>
+          </button>
           <div className="flex items-center gap-2 min-w-0">
             {symbol && (
               <span className="text-base sm:text-xl font-bold dark:text-white tracking-tight shrink-0">
@@ -269,6 +275,7 @@ const StockDetailSkeleton = ({ symbol }: { symbol?: string }) => (
 
 export const StockDetail: React.FC = () => {
   const { symbol } = useParams<{ symbol: string }>();
+  const handleBack = useSmartBack('/');
   const [ticker, setTicker] = useState<StockTicker | null>(null);
   const [rawCandles, setRawCandles] = useState<StockCandle[]>([]);
   const [dividends, setDividends] = useState<DividendData[]>([]);
@@ -371,16 +378,21 @@ export const StockDetail: React.FC = () => {
     };
   }, [symbol]);
 
-  if (loading) return <StockDetailSkeleton symbol={symbol} />;
+  if (loading) return <StockDetailSkeleton symbol={symbol} onBack={handleBack} />;
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 pb-20 transition-colors duration-200">
       <nav className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-10">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
-            <Link to="/" className="p-1.5 sm:p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0">
+            <button
+              type="button"
+              onClick={handleBack}
+              title="返回上一頁"
+              className="p-1.5 sm:p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0 cursor-pointer"
+            >
               <ArrowLeft size={22} />
-            </Link>
+            </button>
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <h1 className="text-base sm:text-xl font-bold dark:text-white truncate">
                 {ticker?.symbol} {ticker?.name}

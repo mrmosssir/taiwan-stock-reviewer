@@ -4,11 +4,15 @@
     <meta charset="utf-8" />
     <title>Redirecting...</title>
     <script>
-      // Redirect all 404s to the main app for client-side routing
-      // GitHub Pages serves this 404.html for any missing routes
-      var basePath = '/taiwan-stock-reviewer';
-      // Simply redirect to the main app - let React Router handle it
-      window.location.replace(basePath + '/');
+      // Preserve full sub-route (path + query + hash) across GitHub Pages 404 fallback
+      (function () {
+        var basePath = '/taiwan-stock-reviewer';
+        var fullPath = window.location.pathname + window.location.search + window.location.hash;
+        try {
+          sessionStorage.setItem('spa_redirect_path', fullPath);
+        } catch (e) {}
+        window.location.replace(basePath + '/');
+      })();
     </script>
   </head>
   <body>
