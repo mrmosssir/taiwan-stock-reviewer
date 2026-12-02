@@ -14,11 +14,23 @@ import {
   BarChart3,
   Trophy,
   LayoutGrid,
+  Users,
 } from 'lucide-react';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useWatchlist } from '../context/WatchlistContext';
-import { fetchLatestPicks, fetchInstRankings, fetchTickers } from '../api';
-import type { StockTicker, InstRankingsResponse, InstCostRankingItem } from '../api';
+import {
+  fetchLatestPicks,
+  fetchInstRankings,
+  fetchMajorHolderRankings,
+  fetchTickers,
+} from '../api';
+import type {
+  StockTicker,
+  InstRankingsResponse,
+  InstCostRankingItem,
+  MajorHolderRankingsResponse,
+  MajorHolderRankingItem,
+} from '../api';
 import clsx from 'clsx';
 
 export const Home = () => {
@@ -45,6 +57,15 @@ export const Home = () => {
   const [instPeriod, setInstPeriod] = useState<'1d' | '6d' | '12d'>('1d');
   const [isLoadingInst, setIsLoadingInst] = useState(false);
   const fetchedInstRef = useRef(false);
+
+  const [majorHolderRankings, setMajorHolderRankings] = useState<MajorHolderRankingsResponse>({
+    latestDate: '',
+    prevDate: '',
+    count: 0,
+    data: [],
+  });
+  const [isLoadingMajorHolders, setIsLoadingMajorHolders] = useState(false);
+  const fetchedMajorHoldersRef = useRef(false);
 
   const [tickersMap, setTickersMap] = useState<Record<string, StockTicker>>({});
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -73,6 +94,18 @@ export const Home = () => {
     }
   }, [activeFolderId]);
 
+  // 當切換到 400 張大戶增持排行時，去抓 API
+  useEffect(() => {
+    if (activeFolderId === 'major_holder_rankings' && !fetchedMajorHoldersRef.current) {
+      fetchedMajorHoldersRef.current = true;
+      setIsLoadingMajorHolders(true);
+      fetchMajorHolderRankings(15).then(res => {
+        setMajorHolderRankings(res);
+        setIsLoadingMajorHolders(false);
+      });
+    }
+  }, [activeFolderId]);
+
   const handleCreateFolder = () => {
     const name = window.prompt('請輸入新資料夾名稱：');
     if (name && name.trim()) {
@@ -95,6 +128,7 @@ export const Home = () => {
 
   const isDailyPicks = activeFolderId === 'daily_picks';
   const isInstRankings = activeFolderId === 'inst_rankings';
+  const isMajorHolderRankings = activeFolderId === 'major_holder_rankings';
   const currentFolder = folders.find(f => f.id === activeFolderId);
 
   const activeInstList: InstCostRankingItem[] =
@@ -109,11 +143,18 @@ export const Home = () => {
     instRankingMap[item.symbol] = item;
   }
 
+  const majorHolderMap: Record<string, MajorHolderRankingItem> = {};
+  for (const item of majorHolderRankings.data) {
+    majorHolderMap[item.symbol] = item;
+  }
+
   // 決定要渲染的股票列表
   const currentStocks = isDailyPicks
     ? dailyPicks
     : isInstRankings
     ? activeInstList.map(i => i.symbol)
+    : isMajorHolderRankings
+    ? majorHolderRankings.data.map(i => i.symbol)
     : (currentFolder?.stocks || []);
 
   const loadBatchData = async (symbols: string[]) => {
@@ -201,6 +242,19 @@ export const Home = () => {
           >
             <Trophy size={16} />
             外投成本排行 (Top 10)
+          </button>
+
+          <button
+            onClick={() => setActiveFolderId('major_holder_rankings')}
+            className={clsx(
+              "flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-colors",
+              isMajorHolderRankings
+                ? "bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300 border border-violet-200 dark:border-violet-800/50"
+                : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700"
+            )}
+          >
+            <Users size={16} />
+            400張大戶增持 (Top 15)
           </button>
 
           <div className="w-px h-6 bg-gray-300 dark:bg-gray-700 mx-1 shrink-0"></div>
@@ -303,6 +357,40 @@ export const Home = () => {
                 </button>
               </div>
             </div>
+          ) : isMajorHolderRankings ? (
+            <div className="p-3.5 sm:p-5 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-gray-900 dark:text-white text-sm">
+                    🐋 集保 400 張以上大戶週增持比例 Top 15
+                  </span>
+                  {majorHolderRankings.latestDate && majorHolderRankings.prevDate && (
+                    <span className="text-xs text-gray-400 dark:text-gray-500">
+                      (基準日：{majorHolderRankings.prevDate} → {majorHolderRankings.latestDate})
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  統計每週集保股權分散表 400 張以上級距（400~1000+張）持股佔比，依最新一週較上一週增加百分點由高至低取前 15 名（已排除近 5 日均量小於 200 張之低流動性個股）
+                </p>
+              </div>
+
+              <button
+                onClick={() => {
+                  setIsLoadingMajorHolders(true);
+                  fetchMajorHolderRankings(15).then(res => {
+                    setMajorHolderRankings(res);
+                    setIsLoadingMajorHolders(false);
+                  });
+                  loadBatchData(currentStocks);
+                }}
+                className="p-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors shadow-xs text-gray-600 dark:text-gray-300 disabled:opacity-50 shrink-0"
+                title="重新整理大戶排行"
+                disabled={isLoadingMajorHolders || isRefreshing}
+              >
+                <RefreshCw size={16} className={isLoadingMajorHolders || isRefreshing ? 'animate-spin' : ''} />
+              </button>
+            </div>
           ) : (
             <div className="p-3.5 sm:p-6 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex gap-2.5 sm:gap-4 items-center">
               <div className="flex-1 min-w-0">
@@ -321,10 +409,18 @@ export const Home = () => {
           )}
 
           <div className="flex flex-col">
-            {(isLoadingPicks && isDailyPicks) || (isLoadingInst && isInstRankings) ? (
+            {(isLoadingPicks && isDailyPicks) ||
+            (isLoadingInst && isInstRankings) ||
+            (isLoadingMajorHolders && isMajorHolderRankings) ? (
               <div className="p-12 text-center text-gray-400 dark:text-gray-500">
                 <span className="inline-block w-8 h-8 border-4 border-gray-200 border-t-blue-500 rounded-full animate-spin mb-4"></span>
-                <p>{isInstRankings ? '計算全市場外投成本佔市值 Top 10 中...' : '載入推薦名單中...'}</p>
+                <p>
+                  {isInstRankings
+                    ? '計算全市場外投成本佔市值 Top 10 中...'
+                    : isMajorHolderRankings
+                    ? '載入集保 400 張大戶週增持 Top 15 中...'
+                    : '載入推薦名單中...'}
+                </p>
               </div>
             ) : currentStocks.length > 0 ? (
               currentStocks.map((symbol, idx) => (
@@ -332,12 +428,17 @@ export const Home = () => {
                   key={`${activeFolderId}-${instPeriod}-${symbol}`}
                   symbol={symbol}
                   ticker={tickersMap[symbol]}
-                  loading={!tickersMap[symbol] && !instRankingMap[symbol]}
-                  onRemove={isDailyPicks || isInstRankings ? undefined : (s) => removeStockFromFolder(activeFolderId, s)}
-                  readOnly={isDailyPicks || isInstRankings}
-                  rank={isInstRankings ? idx + 1 : undefined}
+                  loading={!tickersMap[symbol] && !instRankingMap[symbol] && !majorHolderMap[symbol]}
+                  onRemove={
+                    isDailyPicks || isInstRankings || isMajorHolderRankings
+                      ? undefined
+                      : (s) => removeStockFromFolder(activeFolderId, s)
+                  }
+                  readOnly={isDailyPicks || isInstRankings || isMajorHolderRankings}
+                  rank={isInstRankings || isMajorHolderRankings ? idx + 1 : undefined}
                   instRanking={isInstRankings ? instRankingMap[symbol] : undefined}
                   activeInstPeriod={isInstRankings ? instPeriod : undefined}
+                  majorHolderRanking={isMajorHolderRankings ? majorHolderMap[symbol] : undefined}
                 />
               ))
             ) : (
@@ -348,6 +449,10 @@ export const Home = () => {
                     ? "目前沒有每日推薦資料"
                     : isInstRankings
                     ? "目前尚無外投成本排行資料"
+                    : isMajorHolderRankings
+                    ? majorHolderRankings.latestDate
+                      ? `目前已記錄 ${majorHolderRankings.latestDate} 集保資料，需累積至少兩週才可計算週增減排行`
+                      : "目前尚無集保 400 張大戶資料"
                     : "目前還沒有自選股，請從上方搜尋並加入。"}
                 </p>
               </div>

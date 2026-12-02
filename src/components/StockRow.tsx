@@ -1,7 +1,7 @@
 import React from 'react';
 import { Trash2, TrendingUp, TrendingDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { StockTicker, InstCostRankingItem } from '../api';
+import type { StockTicker, InstCostRankingItem, MajorHolderRankingItem } from '../api';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -19,6 +19,7 @@ interface StockRowProps {
   rank?: number;
   instRanking?: InstCostRankingItem;
   activeInstPeriod?: '1d' | '6d' | '12d';
+  majorHolderRanking?: MajorHolderRankingItem;
 }
 
 export const StockRow: React.FC<StockRowProps> = ({
@@ -31,8 +32,9 @@ export const StockRow: React.FC<StockRowProps> = ({
   rank,
   instRanking,
   activeInstPeriod = '1d',
+  majorHolderRanking,
 }) => {
-  if (loading && !ticker && !instRanking) {
+  if (loading && !ticker && !instRanking && !majorHolderRanking) {
     return (
       <div className="animate-pulse flex items-center justify-between p-4 bg-white dark:bg-gray-800 border-b border-gray-100 dark:border-gray-700">
         <div className="flex gap-4">
@@ -57,19 +59,31 @@ export const StockRow: React.FC<StockRowProps> = ({
     );
   }
 
-  const displayName = ticker?.name || instRanking?.name || '';
-  const displaySub = ticker?.exchange || ticker?.market || instRanking?.industry || '';
+  const displayName = ticker?.name || instRanking?.name || majorHolderRanking?.name || '';
+  const displaySub =
+    ticker?.exchange ||
+    ticker?.market ||
+    instRanking?.industry ||
+    majorHolderRanking?.industry ||
+    '';
   const displayPrice =
     ticker?.lastClose !== undefined && ticker?.lastClose !== null && ticker.lastClose > 0
       ? ticker.lastClose
-      : instRanking?.close;
+      : instRanking?.close || majorHolderRanking?.close;
   const hasChange =
-    ticker?.lastChange !== undefined &&
-    ticker?.lastChange !== null &&
-    ticker?.lastChangePct !== undefined &&
-    ticker?.lastChangePct !== null;
-  const lastChange = hasChange ? ticker!.lastChange! : 0;
-  const lastChangePct = hasChange ? ticker!.lastChangePct! : 0;
+    (ticker?.lastChange !== undefined &&
+      ticker?.lastChange !== null &&
+      ticker?.lastChangePct !== undefined &&
+      ticker?.lastChangePct !== null) ||
+    (majorHolderRanking !== undefined && majorHolderRanking.close > 0);
+  const lastChange =
+    ticker?.lastChange !== undefined && ticker?.lastChange !== null
+      ? ticker.lastChange
+      : majorHolderRanking?.change || 0;
+  const lastChangePct =
+    ticker?.lastChangePct !== undefined && ticker?.lastChangePct !== null
+      ? ticker.lastChangePct
+      : majorHolderRanking?.changePct || 0;
   const isUp = hasChange && lastChange > 0;
   const isDown = hasChange && lastChange < 0;
 
@@ -156,6 +170,39 @@ export const StockRow: React.FC<StockRowProps> = ({
               )}
             </div>
           ) : null}
+        </div>
+      )}
+
+      {/* 400 張以上大戶持股比例週增持資訊 */}
+      {majorHolderRanking && (
+        <div className="order-last sm:order-none w-full sm:w-auto flex flex-col items-start sm:items-end gap-1 text-xs pt-1 sm:pt-0 border-t sm:border-t-0 border-gray-100 dark:border-gray-700/60">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded-md font-bold border bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800/60">
+              週增 {majorHolderRanking.diff400 >= 0 ? '+' : ''}
+              {majorHolderRanking.diff400.toFixed(2)}%
+            </span>
+            <span className="px-2 py-0.5 rounded-md font-medium border bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-900/50 dark:text-gray-300 dark:border-gray-700">
+              {majorHolderRanking.prevRatio400.toFixed(2)}% → {majorHolderRanking.latestRatio400.toFixed(2)}%
+            </span>
+          </div>
+          <div className="text-[11px] text-gray-500 dark:text-gray-400">
+            400張大戶{' '}
+            <strong className="text-gray-700 dark:text-gray-200">
+              {majorHolderRanking.latestHolders400.toLocaleString()}
+            </strong>{' '}
+            人
+            {majorHolderRanking.holdersDiff400 !== 0 && (
+              <span
+                className={cn(
+                  'ml-1 font-medium',
+                  majorHolderRanking.holdersDiff400 > 0 ? 'text-red-500' : 'text-emerald-500'
+                )}
+              >
+                ({majorHolderRanking.holdersDiff400 > 0 ? '+' : ''}
+                {majorHolderRanking.holdersDiff400} 人)
+              </span>
+            )}
+          </div>
         </div>
       )}
 

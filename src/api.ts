@@ -536,6 +536,51 @@ export interface InstRankingsResponse {
   top12d: InstCostRankingItem[];
 }
 
+export interface MajorHolderRankingItem {
+  symbol: string;
+  name: string;
+  industry: string;
+  type: string;
+  close: number;
+  change: number;
+  changePct: number;
+  lastDate: string;
+  prevRatio400: number;
+  latestRatio400: number;
+  diff400: number;
+  prevHolders400: number;
+  latestHolders400: number;
+  holdersDiff400: number;
+  latestTotalHolders: number;
+}
+
+export interface MajorHolderRankingsResponse {
+  latestDate: string;
+  prevDate: string;
+  count: number;
+  data: MajorHolderRankingItem[];
+}
+
+export const fetchMajorHolderRankings = async (limit = 15): Promise<MajorHolderRankingsResponse> => {
+  try {
+    const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/major-holder-rankings?limit=${limit}`;
+    const response = await fetch(url);
+    const result = await response.json();
+    if (result.success) {
+      return {
+        latestDate: result.latestDate || '',
+        prevDate: result.prevDate || '',
+        count: Number(result.count) || 0,
+        data: Array.isArray(result.data) ? result.data : [],
+      };
+    }
+    return { latestDate: '', prevDate: '', count: 0, data: [] };
+  } catch (error) {
+    console.error('Error fetching major holder rankings:', error);
+    return { latestDate: '', prevDate: '', count: 0, data: [] };
+  }
+};
+
 export const fetchInstRankings = async (rebuild = false): Promise<InstRankingsResponse> => {
   try {
     const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/inst-rankings${rebuild ? '?rebuild=1' : ''}`;
