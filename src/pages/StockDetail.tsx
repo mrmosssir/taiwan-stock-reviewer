@@ -333,6 +333,69 @@ export const StockDetail: React.FC = () => {
   }, []);
 
   const [finTab, setFinTab] = useState<'monthly' | 'profit' | 'health'>('monthly');
+  const [instTab, setInstTab] = useState<'all' | 'foreign' | 'trust' | 'dealer'>('all');
+
+  const formatInstLots = (shares: number): string => {
+    const lots = shares / 1000;
+    const absLots = Math.abs(lots);
+    if (absLots < 0.05) return '0 張';
+    const sign = lots > 0 ? '+' : '-';
+    if (absLots >= 1) {
+      return `${sign}${Math.round(absLots).toLocaleString()} 張`;
+    }
+    return `${sign}${absLots.toFixed(1)} 張`;
+  };
+
+  const instViewData = useMemo(() => {
+    const pickValue = (item: InstitutionalData) => {
+      if (instTab === 'foreign') return item.netForeign;
+      if (instTab === 'trust') return item.netTrust;
+      if (instTab === 'dealer') return item.netDealer;
+      return item.net;
+    };
+
+    const recent30 = institutional
+      .slice(-30)
+      .reverse()
+      .map((item) => ({
+        date: item.date,
+        value: pickValue(item),
+      }));
+
+    const sum5 = institutional.slice(-5).reduce((acc, item) => acc + pickValue(item), 0);
+    const sum20 = institutional.slice(-20).reduce((acc, item) => acc + pickValue(item), 0);
+
+    let streakDir: 'buy' | 'sell' | 'flat' = 'flat';
+    let streakDays = 0;
+    for (let i = institutional.length - 1; i >= 0; i--) {
+      const v = pickValue(institutional[i]);
+      const lots = v / 1000;
+      if (Math.abs(lots) < 0.05) {
+        if (streakDays === 0) break;
+        break;
+      }
+      const curDir = lots > 0 ? 'buy' : 'sell';
+      if (streakDays === 0) {
+        streakDir = curDir;
+        streakDays = 1;
+      } else if (curDir === streakDir) {
+        streakDays++;
+      } else {
+        break;
+      }
+    }
+
+    const maxAbs = Math.max(...recent30.map((r) => Math.abs(r.value)), 1);
+
+    return {
+      recent30,
+      sum5,
+      sum20,
+      streakDir,
+      streakDays,
+      maxAbs,
+    };
+  }, [institutional, instTab]);
 
   // Calculate signals (完整歷史資料直接計算，確保狀態機與後端完全對齊)
   const markers = useMemo(() => {
@@ -603,28 +666,140 @@ export const StockDetail: React.FC = () => {
         {/* Info Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 mb-6 sm:mb-8">
           {/* Institutional Investors */}
-          <div className="bg-white dark:bg-gray-800 p-4 sm:p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
-            <div className="flex items-center justify-between mb-4 border-l-4 border-blue-500 pl-3">
+          <div className="bg-white dark:bg-gray-800 p-4 sm:p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 flex flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 border-l-4 border-blue-500 pl-3">
               <div className="flex items-center gap-2 text-gray-700 dark:text-gray-200 font-bold">
                 <Users size={20} className="text-blue-500" />
-                <h3>三大法人買賣超 (張)</h3>
+                <h3>三大法人買賣超</h3>
               </div>
               {institutional.length > 0 && (
-                <span className="text-[10px] text-gray-400 dark:text-gray-500">
+                <span className="text-[11px] text-gray-400 dark:text-gray-500">
                   最後更新: {institutional[institutional.length - 1].date}
                 </span>
               )}
             </div>
-            <div className="space-y-2 max-h-60 overflow-y-auto pr-2 custom-scrollbar">
-              {institutional.length > 0 ? (
-                institutional.slice().reverse().map((item, i) => (
-                  <div key={i} className="flex items-center justify-between py-2 border-b border-gray-50 dark:border-gray-700 last:border-0">
-                    <span className="text-sm text-gray-500 dark:text-gray-400">{item.date}</span>
-                    <span className={`text-sm font-bold ${item.net >= 0 ? 'text-red-500' : 'text-green-500 dark:text-green-400'}`}>
-                      {item.net >= 0 ? '+' : ''}{item.net.toLocaleString()}
-                    </span>
+
+            {/* 四種法人切換頁籤 */}
+            <div className="grid grid-cols-4 gap-1 bg-gray-100 dark:bg-gray-900/60 p-1 rounded-xl mb-3">
+              {([
+                { id: 'all', label: '總額' },
+                { id: 'foreign', label: '外資' },
+                { id: 'trust', label: '投信' },
+                { id: 'dealer', label: '自營' },
+              ] as const).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setInstTab(tab.id)}
+                  className={`py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    instTab === tab.id
+                      ? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-400 shadow-xs'
+                      : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* 籌碼摘要卡：近 5 日、近 20 日與連續買賣超 */}
+            {institutional.length > 0 && (
+              <div className="grid grid-cols-3 gap-2 mb-3">
+                <div className="rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-700/60 px-2.5 py-2">
+                  <div className="text-[11px] text-gray-400 dark:text-gray-500">近 5 日累計</div>
+                  <div
+                    className={`text-xs sm:text-sm font-bold tabular-nums mt-0.5 truncate ${
+                      instViewData.sum5 / 1000 >= 0.05
+                        ? 'text-red-500'
+                        : instViewData.sum5 / 1000 <= -0.05
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-gray-500 dark:text-gray-400'
+                    }`}
+                  >
+                    {formatInstLots(instViewData.sum5)}
                   </div>
-                ))
+                </div>
+                <div className="rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-700/60 px-2.5 py-2">
+                  <div className="text-[11px] text-gray-400 dark:text-gray-500">近 20 日累計</div>
+                  <div
+                    className={`text-xs sm:text-sm font-bold tabular-nums mt-0.5 truncate ${
+                      instViewData.sum20 / 1000 >= 0.05
+                        ? 'text-red-500'
+                        : instViewData.sum20 / 1000 <= -0.05
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-gray-500 dark:text-gray-400'
+                    }`}
+                  >
+                    {formatInstLots(instViewData.sum20)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-700/60 px-2.5 py-2">
+                  <div className="text-[11px] text-gray-400 dark:text-gray-500">連續動向</div>
+                  <div className="mt-0.5">
+                    {instViewData.streakDir === 'buy' ? (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] sm:text-xs font-bold bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400">
+                        連買 {instViewData.streakDays} 日
+                      </span>
+                    ) : instViewData.streakDir === 'sell' ? (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] sm:text-xs font-bold bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400">
+                        連賣 {instViewData.streakDays} 日
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] sm:text-xs font-medium bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+                        持平
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 近 30 個交易日明細 + 力道條 */}
+            <div className="space-y-1 max-h-[300px] overflow-y-auto pr-1.5 custom-scrollbar">
+              {instViewData.recent30.length > 0 ? (
+                instViewData.recent30.map((item) => {
+                  const lots = item.value / 1000;
+                  const isPos = lots >= 0.05;
+                  const isNeg = lots <= -0.05;
+                  const barWidth =
+                    isPos || isNeg
+                      ? Math.max(4, Math.min(100, Math.round((Math.abs(item.value) / instViewData.maxAbs) * 100)))
+                      : 0;
+
+                  return (
+                    <div
+                      key={item.date}
+                      className="grid grid-cols-[84px_1fr_92px] sm:grid-cols-[90px_1fr_104px] items-center gap-2 py-2 border-b border-gray-50 dark:border-gray-700/70 last:border-0"
+                    >
+                      <span className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 tabular-nums">
+                        {item.date}
+                      </span>
+                      <div className="h-2 rounded-full bg-gray-100 dark:bg-gray-900/60 overflow-hidden">
+                        {barWidth > 0 && (
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              isPos
+                                ? 'bg-red-400/80 dark:bg-red-500/70'
+                                : 'bg-emerald-400/80 dark:bg-emerald-500/70'
+                            }`}
+                            style={{ width: `${barWidth}%` }}
+                          />
+                        )}
+                      </div>
+                      <span
+                        className={`text-right text-xs sm:text-sm font-bold tabular-nums ${
+                          isPos
+                            ? 'text-red-500'
+                            : isNeg
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-gray-400 dark:text-gray-500 font-medium'
+                        }`}
+                      >
+                        {formatInstLots(item.value)}
+                      </span>
+                    </div>
+                  );
+                })
               ) : (
                 <div className="text-center py-10 text-gray-400 dark:text-gray-500 text-sm">暫無籌碼資料</div>
               )}
