@@ -1,4 +1,4 @@
-import { SMA, MACD, Stochastic, BollingerBands, RSI, ADX } from 'technicalindicators';
+import { SMA, MACD, Stochastic, BollingerBands, RSI } from 'technicalindicators';
 import type { StockCandle, InstitutionalData, StockTicker, ComprehensiveFinancials, MarketDailyRecord } from '../api';
 import type { SeriesMarker, Time } from 'lightweight-charts';
 
@@ -57,7 +57,6 @@ const isLargeCapStock = (
 
 export const SIGNAL_STRATEGIES = [
   { id: 'trend_v1', name: '波段趨勢策略 (原版)' },
-  { id: 'strategy_2', name: '強勢突破模型 (三碼實戰)' }
 ];
 
 export interface StockExitConditionItem {
@@ -597,241 +596,15 @@ const calculateTrendStrategyInternal = (
   return { markers, exitHint };
 };
 
-const calculateStrategy2Internal = (
-  candles: StockCandle[],
-  _institutional: InstitutionalData[],
-  _ticker: StockTicker | null = null,
-  _financials?: ComprehensiveFinancials,
-  enforceDailyLimit = true
-): StockSignalsWithHint => {
-  if (candles.length < 60) return { markers: [], exitHint: null };
-
-  const closes = candles.map(c => c.close);
-  const highs = candles.map(c => c.high);
-  const lows = candles.map(c => c.low);
-  const volumes = candles.map(c => c.volume);
-  const dates = candles.map(c => c.date);
-
-  // 1. Calculate Technical Indicators
-  const ma5 = padData(closes, SMA.calculate({ period: 5, values: closes }));
-  const ma10 = padData(closes, SMA.calculate({ period: 10, values: closes }));
-  const ma20 = padData(closes, SMA.calculate({ period: 20, values: closes }));
-  const ma5Vol = padData(volumes, SMA.calculate({ period: 5, values: volumes }));
-
-  const bbRaw = BollingerBands.calculate({ period: 20, stdDev: 2, values: closes });
-  const bbUpper = padData(closes, bbRaw.map(b => b.upper));
-
-  const macdRaw = MACD.calculate({ 
-    values: closes, fastPeriod: 12, slowPeriod: 26, signalPeriod: 9, 
-    SimpleMAOscillator: false, SimpleMASignal: false 
-  });
-  const diffMacd = closes.length - macdRaw.length;
-  const macdHist = new Array(diffMacd).fill(null).concat(macdRaw.map(m => m.histogram));
-
-  const adxRaw = ADX.calculate({ high: highs, low: lows, close: closes, period: 14 });
-  const diffAdx = closes.length - adxRaw.length;
-  const adx = new Array(diffAdx).fill(null).concat(adxRaw.map(a => a.adx));
-  const pdi = new Array(diffAdx).fill(null).concat(adxRaw.map(a => a.pdi));
-  const mdi = new Array(diffAdx).fill(null).concat(adxRaw.map(a => a.mdi));
-
-  const markers: SeriesMarker<Time>[] = [];
-  
-  // State variables
-  let isInWatchlist = false;
-  let watchCountdown = 0;
-  let anchorLow = 0;
-  let positionState = 0; // 0, 1, 2, 3
-  let entryPrice1 = 0;
-  let daysBelow10MA = 0;
-
-  for (let i = 60; i < candles.length; i++) {
-    const date = dates[i];
-    const close = closes[i];
-    const low = lows[i];
-    const vol = volumes[i];
-
-    const m5 = ma5[i] ?? 0;
-    const m10 = ma10[i] ?? 0;
-    const m20 = ma20[i] ?? 0;
-    const isBullishMA = m5 > m10 && m10 > m20;
-    const m5v = ma5Vol[i] ?? 0;
-    const bbu = bbUpper[i] ?? 0;
-    const currentPdi = pdi[i] ?? 0;
-    const currentMdi = mdi[i] ?? 0;
-    const currentAdx = adx[i] ?? 0;
-    const prevAdx = adx[i-1] ?? 0;
-
-    // --- Module 3: Structural Defense & Exit ---
-    if (positionState > 0) {
-      let shouldExit = false;
-
-      // Update Time Delay Filter
-      if (close < m10) {
-        daysBelow10MA += 1;
-      } else {
-        daysBelow10MA = 0;
-      }
-
-      // Defense Mechanism A (Only first tier)
-      if (positionState === 1 && close < anchorLow) {
-        shouldExit = true;
-      }
-      // Defense Mechanism B (Second tier or fully loaded)
-      else if (positionState >= 2 && daysBelow10MA >= 4) {
-        shouldExit = true;
-      }
-
-      if (shouldExit) {
-        markers.push({
-          time: date as Time,
-          position: 'aboveBar',
-          color: '#ff9800',
-          shape: 'arrowDown',
-          text: '平倉',
-        });
-        positionState = 0;
-        isInWatchlist = false;
-        continue;
-      }
-    }
-
-    // --- Module 1: Radar Monitoring (Watchlist) ---
-    if (positionState === 0 && !isInWatchlist) {
-      const hasRecentMacdPositive = macdHist.slice(i-5, i+1).some(h => h !== null && h > 0);
-      const isBreakout = close > bbu && vol > m5v * 1.5 && currentPdi > currentMdi && hasRecentMacdPositive;
-
-      if (isBreakout) {
-        isInWatchlist = true;
-        anchorLow = low;
-        watchCountdown = 8;
-        markers.push({
-          time: date as Time,
-          position: 'aboveBar',
-          color: '#9C27B0',
-          shape: 'circle',
-          text: '監控',
-        });
-        continue; // Wait for the next day to potentially enter
-      }
-    }
-
-    // Update Watchlist Countdown
-    if (isInWatchlist && positionState === 0) {
-      if (watchCountdown > 0) {
-        watchCountdown -= 1;
-      } else {
-        isInWatchlist = false; // Expired
-      }
-    }
-
-    // --- Module 2: Capital Entry (State Transitions) ---
-    if (isInWatchlist) {
-      if (positionState === 0 && watchCountdown > 0) {
-        // State 0 -> 1: First tier (Pullback to near 5MA)
-        const isNear5MA = Math.abs(close - m5) / m5 <= 0.02;
-
-        if (isNear5MA && isBullishMA) {
-          markers.push({
-            time: date as Time,
-            position: 'belowBar',
-            color: '#e91e63',
-            shape: 'arrowUp',
-            text: '建倉(1)',
-          });
-          positionState = 1;
-          entryPrice1 = close;
-        }
-      } else if (positionState === 1) {
-        // State 1 -> 2: Second tier (Trend confirmation)
-        const isProfitable = close > entryPrice1;
-        const isAdxStrong = currentAdx > 20 && currentAdx > prevAdx;
-
-        if (isProfitable && isAdxStrong && isBullishMA) {
-          markers.push({
-            time: date as Time,
-            position: 'belowBar',
-            color: '#2196F3',
-            shape: 'arrowUp',
-            text: '加碼(2)',
-          });
-          positionState = 2;
-        }
-      } else if (positionState === 2) {
-        // State 2 -> 3: Third tier (Structure breakout)
-        const recent10Highs = highs.slice(i-10, i);
-        const max10High = recent10Highs.length > 0 ? Math.max(...recent10Highs) : 0;
-        
-        if (close > max10High && isBullishMA) {
-          markers.push({
-            time: date as Time,
-            position: 'belowBar',
-            color: '#4CAF50',
-            shape: 'arrowUp',
-            text: '滿倉(3)',
-          });
-          positionState = 3;
-        }
-      }
-    }
-  }
-
-  let exitHint: StockExitHint | null = null;
-  const lastIdx = candles.length - 1;
-  if (positionState > 0 && lastIdx >= 0) {
-    const lastClose = closes[lastIdx];
-    const lastM10 = ma10[lastIdx] ?? 0;
-    const minReachableClose = enforceDailyLimit ? lastClose * 0.9 : 0;
-
-    if (positionState === 1 && anchorLow > 0 && anchorLow >= minReachableClose) {
-      const nearStop = lastClose <= anchorLow * 1.03;
-      exitHint = {
-        positionLabel: '啟動中 (第 1 檔)',
-        stageLabel: '主力吸籌策略',
-        urgency: nearStop ? 'watch' : 'normal',
-        conditions: [
-          {
-            label: '起漲低點停損',
-            detail: `收盤 < ${fmtPrice(anchorLow)} 元（起漲錨定低點）即平倉`,
-            highlight: nearStop,
-          },
-        ],
-      };
-    } else if (positionState >= 2 && daysBelow10MA >= 3 && lastM10 > 0 && lastM10 >= minReachableClose) {
-      // 僅當已連 3 日低於 10MA（明天再一天就滿 4 日平倉）且在跌停範圍內才提示
-      exitHint = {
-        positionLabel: `已加碼 (第 ${positionState} 檔)`,
-        stageLabel: '主力吸籌策略',
-        urgency: 'watch',
-        conditions: [
-          {
-            label: '10日線連破警戒',
-            detail: `已連 ${daysBelow10MA} 日低於 10MA，續收 < ${fmtPrice(lastM10)} 元即滿 4 日平倉`,
-            highlight: true,
-          },
-        ],
-      };
-    }
-  }
-
-  return { markers, exitHint };
-};
-
 export const calculateSignalsWithExitHint = (
-  strategyId: string,
+  _strategyId: string,
   candles: StockCandle[],
   institutional: InstitutionalData[],
   ticker: StockTicker | null = null,
   financials?: ComprehensiveFinancials,
   enforceDailyLimit = true
 ): StockSignalsWithHint => {
-  switch (strategyId) {
-    case 'trend_v1':
-      return calculateTrendStrategyInternal(candles, institutional, ticker, financials, enforceDailyLimit);
-    case 'strategy_2':
-      return calculateStrategy2Internal(candles, institutional, ticker, financials, enforceDailyLimit);
-    default:
-      return calculateTrendStrategyInternal(candles, institutional, ticker, financials, enforceDailyLimit);
-  }
+  return calculateTrendStrategyInternal(candles, institutional, ticker, financials, enforceDailyLimit);
 };
 
 export const calculateSignals = (

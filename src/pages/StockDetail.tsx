@@ -19,7 +19,7 @@ import type {
 import { KLineChart } from '../components/KLineChart';
 import { MarginChart } from '../components/MarginChart';
 import { ArrowLeft, Users, CreditCard, PieChart, TrendingUp, BarChart3, Wallet, Star, Sparkles, ChevronDown, ChevronUp, ShieldAlert } from 'lucide-react';
-import { calculateSignalsWithExitHint, SIGNAL_STRATEGIES } from '../utils/signals';
+import { calculateSignalsWithExitHint } from '../utils/signals';
 import { aggregateCandles, aggregateInstitutional } from '../utils/resample';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useWatchlist } from '../context/WatchlistContext';
@@ -152,8 +152,6 @@ const StockDetailSkeleton = ({ symbol, onBack }: { symbol?: string; onBack: () =
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-          <div className="h-8 w-36 sm:w-44 rounded-lg bg-gray-200/80 dark:bg-gray-700 animate-pulse" />
-          <div className="hidden sm:block h-4 w-px bg-gray-200 dark:bg-gray-700" />
           <div className="flex items-center gap-3">
             {[56, 44, 58, 44].map((w, i) => (
               <div
@@ -295,7 +293,6 @@ export const StockDetail: React.FC = () => {
     instCost: true,
   });
   const [isAdjusted, setIsAdjusted] = useState(false);
-  const [activeStrategy, setActiveStrategy] = useState(SIGNAL_STRATEGIES[0].id);
   const [showAllConcepts, setShowAllConcepts] = useState(false);
 
   useEffect(() => {
@@ -400,14 +397,14 @@ export const StockDetail: React.FC = () => {
   // Calculate signals & next-period exit hint (完整歷史資料直接計算，日線套用台股 10% 跌停過濾)
   const { markers, exitHint } = useMemo(() => {
     return calculateSignalsWithExitHint(
-      activeStrategy,
+      'trend_v1',
       displayCandles,
       displayInstitutional,
       ticker,
       financials,
       timeframe === 'D'
     );
-  }, [activeStrategy, displayCandles, displayInstitutional, ticker, financials, timeframe]);
+  }, [displayCandles, displayInstitutional, ticker, financials, timeframe]);
 
   const initialVisibleBars = timeframe === 'M' ? 36 : timeframe === 'W' ? 60 : 120;
 
@@ -519,16 +516,6 @@ export const StockDetail: React.FC = () => {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 w-full sm:w-auto">
-            <select
-              value={activeStrategy}
-              onChange={(e) => setActiveStrategy(e.target.value)}
-              className="bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white text-xs sm:text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-1.5 outline-none cursor-pointer flex-1 sm:flex-none"
-            >
-              {SIGNAL_STRATEGIES.map(s => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
-            <div className="hidden sm:block h-4 w-px bg-gray-300 dark:bg-gray-600 mx-1"></div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <label className="flex items-center gap-1.5 text-xs sm:text-sm cursor-pointer dark:text-gray-300 font-medium">
                 <input 
