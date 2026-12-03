@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3b82f6" />
+      <stop offset="100%" stop-color="#4f46e5" />
+    </linearGradient>
+    <linearGradient id="redBar" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff6b7a" />
+      <stop offset="100%" stop-color="#f43f5e" />
+    </linearGradient>
+    <linearGradient id="greenBar" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+  </defs>
+
+  <!-- 圓角方塊底圖（亮暗主題分頁都清楚） -->
+  <rect width="64" height="64" rx="16" fill="url(#bg)" />
+
+  <!-- 左側小綠K棒（上引線 + 圓潤實體） -->
+  <line x1="19" y1="24" x2="19" y2="54" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" opacity="0.9" />
+  <rect x="12" y="32" width="14" height="17" rx="5" fill="url(#greenBar)" />
+
+  <!-- 右側萌萌大紅K棒（上引線 + 胖胖實體） -->
+  <line x1="41" y1="10" x2="41" y2="54" stroke="#ffffff" stroke-width="4" stroke-linecap="round" />
+  <rect x="29" y="17" width="24" height="33" rx="8" fill="url(#redBar)" />
+
+  <!-- 紅K棒可愛小表情（簡潔大眼＋微笑，縮小也不糊） -->
+  <circle cx="36.5" cy="31" r="2.5" fill="#1e1b4b" />
+  <circle cx="45.5" cy="31" r="2.5" fill="#1e1b4b" />
+  <circle cx="35.7" cy="30.2" r="0.8" fill="#ffffff" />
+  <circle cx="44.7" cy="30.2" r="0.8" fill="#ffffff" />
+  <path d="M 37.5 37 Q 41 40.5 44.5 37" fill="none" stroke="#1e1b4b" stroke-width="2.4" stroke-linecap="round" />
+
+  <!-- 左上角閃耀小星星（象徵上漲／精選） -->
+  <path d="M 18 9 L 19.8 13.7 L 24.5 15.5 L 19.8 17.3 L 18 22 L 16.2 17.3 L 11.5 15.5 L 16.2 13.7 Z" fill="#fde047" />
+</svg>
