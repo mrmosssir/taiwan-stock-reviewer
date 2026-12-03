@@ -138,7 +138,7 @@ export const LoginModal: React.FC = () => {
           </button>
 
           <p className="text-[11px] text-center text-gray-400 dark:text-gray-500 pt-1">
-            本系統採內部申請制，同一帳號僅限單一裝置登入（後登入將自動登出前裝置）
+            本系統採內部申請制，同一帳號最多同時登入 5 台裝置（超過將自動登出最早登入的裝置）
           </p>
         </form>
       </div>
