@@ -524,6 +524,58 @@ export const MarketOverview = () => {
               </div>
             )}
 
+            {/* 下一期買進／加碼 與 減碼／平倉 觸發條件預告 */}
+            {strategyMode !== 'off' &&
+              (strategyResult.nextDayHints.upgrade || strategyResult.nextDayHints.downgrade) && (() => {
+                const periodWord = timeframe === 'W' ? '下週' : timeframe === 'M' ? '下月' : '明日';
+                const { upgrade, downgrade } = strategyResult.nextDayHints;
+                return (
+                  <div className="mt-3 space-y-2">
+                    {upgrade && (
+                      <div
+                        className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${
+                          upgrade.urgency === 'watch'
+                            ? 'bg-rose-50/80 dark:bg-rose-950/35 border-rose-200 dark:border-rose-800/70'
+                            : 'bg-rose-50/40 dark:bg-rose-950/20 border-rose-100 dark:border-rose-900/50'
+                        }`}
+                      >
+                        <TrendingUp size={16} className="text-rose-500 shrink-0 mt-0.5" />
+                        <div className="leading-relaxed text-gray-700 dark:text-gray-300">
+                          <span className="font-bold text-rose-700 dark:text-rose-300">
+                            {periodWord}買進／加碼條件：
+                          </span>
+                          <span className="ml-1 mr-1.5 px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 font-mono font-bold">
+                            {upgrade.targetLabel}
+                          </span>
+                          <span>{upgrade.conditionText}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {downgrade && (
+                      <div
+                        className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${
+                          downgrade.urgency === 'watch'
+                            ? 'bg-emerald-50/85 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700/80'
+                            : 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-100 dark:border-emerald-900/50'
+                        }`}
+                      >
+                        <TrendingDown size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <div className="leading-relaxed text-gray-700 dark:text-gray-300">
+                          <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                            {periodWord}減碼／平倉警戒：
+                          </span>
+                          <span className="ml-1 mr-1.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-mono font-bold">
+                            {downgrade.targetLabel}
+                          </span>
+                          <span>{downgrade.conditionText}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
             {/* 關鍵訊號摘要卡 */}
             {current.summary && (
               <div className="mt-4 flex items-start gap-2 text-xs text-gray-700 dark:text-gray-300 bg-blue-50/60 dark:bg-blue-950/20 p-3 rounded-xl border border-blue-100 dark:border-blue-900/40">

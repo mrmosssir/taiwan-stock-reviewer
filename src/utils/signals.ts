@@ -615,10 +615,20 @@ export interface MarketPositionStatus {
   scoreMa5: number;
 }
 
+export interface MarketNextDayHint {
+  targetLabel: string;
+  conditionText: string;
+  urgency: 'normal' | 'watch';
+}
+
 export interface MarketStrategyResult {
   markers: SeriesMarker<Time>[];
   currentPosition: MarketPositionStatus;
   events: MarketSignalEvent[];
+  nextDayHints: {
+    upgrade?: MarketNextDayHint;
+    downgrade?: MarketNextDayHint;
+  };
 }
 
 export const getMarketTierInfo = (exposure: number, mode: MarketStrategyMode = 'advanced_3x') => {
@@ -687,6 +697,7 @@ export const calculateMarketStrategySignals = (
         scoreMa5: 50,
       },
       events: [],
+      nextDayHints: {},
     };
   }
 
@@ -1001,10 +1012,111 @@ export const calculateMarketStrategySignals = (
   }
 
   const lastIdx = records.length - 1;
+  const lastRec = records[lastIdx];
+  const prevRec = lastIdx > 0 ? records[lastIdx - 1] : lastRec;
+  const lastMa5 = ma5List[lastIdx] || 0;
   const lastMa20 = ma20List[lastIdx] || 0;
-  const lastBias20Pct =
-    lastMa20 > 0 ? Number((((records[lastIdx].close - lastMa20) / lastMa20) * 100).toFixed(2)) : 0;
+  const prevMa20Final = lastIdx > 0 ? ma20List[lastIdx - 1] || 0 : lastMa20;
+  const lastMa60 = ma60List[lastIdx] || 0;
+  const lastBias20 = lastMa20 > 0 ? (lastRec.close - lastMa20) / lastMa20 : 0;
+  const lastBias20Pct = Number((lastBias20 * 100).toFixed(2));
   const tierInfo = getMarketTierInfo(curExposure, mode);
+
+  // 推算下一期 (明日 / 下週 / 下月) 可能觸發的升檔買進與減碼平倉條件
+  const nextDayHints: {
+    upgrade?: MarketNextDayHint;
+    downgrade?: MarketNextDayHint;
+  } = {};
+
+  if (mode !== 'off' && records.length >= 2 && lastMa20 > 0) {
+    const fmtPt = (n: number) => Math.round(n).toLocaleString();
+    const nextDaysSinceChange = lastIdx + 1 - lastChangeIdx;
+    const crashLine = lastMa20 * 0.975;
+
+    // 1. 往上買進 / 加碼條件（空手或尚未達最高檔位）
+    if (curExposure === 0) {
+      const extras: string[] = [];
+      if (
+        lastBias20 <= -0.025 &&
+        minScoreSinceSell <= 24 &&
+        (lastRec.score <= 28 || prevRec.score <= 28)
+      ) {
+        extras.push(
+          `或深跌後單日急彈 +15 分且得分 ≥ 42、融資減少並站上 5 日線 (${fmtPt(lastMa5)}) → Buy x1(底)`
+        );
+      } else if (lastBias20 >= -0.015 && lastBias20 < 0 && lastRec.close >= lastMa60) {
+        extras.push(
+          `或守季線 (${fmtPt(lastMa60)}) 收復 5/10 日線長紅且得分 ≥ 61 → Buy x2(低接)`
+        );
+      }
+
+      nextDayHints.upgrade = {
+        targetLabel: 'Buy x2 / Buy x1',
+        conditionText: `收紅或上漲且站上月線 (約 ${fmtPt(lastMa20)}) 與 5 日線 (約 ${fmtPt(lastMa5)})，且得分 ≥ 62（或 3 日均分 ≥ 52 且得分 ≥ 56、或 5 日均分 ≥ 53）即建倉 2x（乖離 > +3.5% 先建 1x）${extras.length ? '；' + extras.join('；') : ''}`,
+        urgency: lastBias20 >= -0.015 ? 'watch' : 'normal',
+      };
+    } else if (curExposure === 1.0 && nextDaysSinceChange >= 2) {
+      nextDayHints.upgrade = {
+        targetLabel: 'Buy x2',
+        conditionText: `收盤站穩月線 (約 ${fmtPt(lastMa20)}) 與 5 日線 (約 ${fmtPt(lastMa5)})、月線乖離 ≤ +4%，且得分 ≥ 60（或 3 日均分 ≥ 52／5 日均分 ≥ 53）即升檔至全倉正二 (2x)`,
+        urgency: lastRec.close >= lastMa20 ? 'watch' : 'normal',
+      };
+    } else if (curExposure === 2.0 && nextDaysSinceChange >= 3 && lastMa20 >= prevMa20Final * 0.999) {
+      const nextLevLabel = maxLev === 3.0 ? 'Buy x3' : 'Buy x2.5';
+      const supportTop = lastMa20 * 1.022;
+      nextDayHints.upgrade = {
+        targetLabel: nextLevLabel,
+        conditionText: `月線維持上揚且回測支撐區 (約 ${fmtPt(lastMa20)} ~ ${fmtPt(supportTop)}、乖離 0%~+2.2%) 收紅站上 5 日線 (約 ${fmtPt(lastMa5)})，且得分 ≥ 60 並符合多頭均分 (5日 ≥ 54 或 3日 ≥ 56) 即加碼至 ${maxLev}x`,
+        urgency: lastBias20 >= 0 && lastBias20 <= 0.025 && lastMa20 > prevMa20Final ? 'watch' : 'normal',
+      };
+    }
+
+    // 2. 往下減碼 / 平倉條件（只要目前有部位 curExposure > 0）
+    if (curExposure > 0) {
+      if (isLeftBottomHold) {
+        nextDayHints.downgrade = {
+          targetLabel: 'Sell All (0x)',
+          conditionText: `收盤跌破前低停損線 (約 ${fmtPt(bottomLow)} 點)${nextDaysSinceChange >= 2 ? '，或當日多空得分 ≤ 28' : ''} 即觸發停損清倉 (0x)`,
+          urgency: lastRec.close <= bottomLow * 1.02 ? 'watch' : 'normal',
+        };
+      } else if (lastRec.close < lastMa20) {
+        // 今日收盤已跌破月線，明日續破即構成連 2 日破月線
+        if (curExposure > 1.0 && nextDaysSinceChange >= 3) {
+          nextDayHints.downgrade = {
+            targetLabel: 'Sell x1 / Sell All',
+            conditionText: `今日已跌破月線，若續收月線 (約 ${fmtPt(lastMa20)}) 之下：5 日均分介於 42~48 觸發 Sell x1 降回 1x；若 5 日均分 < 42（或跌破 ${fmtPt(crashLine)} 且 3 日均分 < 40）則直接 Sell All 清倉 (0x)`,
+            urgency: 'watch',
+          };
+        } else {
+          nextDayHints.downgrade = {
+            targetLabel: 'Sell All (0x)',
+            conditionText: `今日已跌破月線，若續收月線 (約 ${fmtPt(lastMa20)}) 之下且 5 日均分 < 42（或跌破 ${fmtPt(crashLine)} 且 3 日均分 < 40）將觸發清倉 (0x)`,
+            urgency: 'watch',
+          };
+        }
+      } else if (
+        curExposure >= 2.5 &&
+        nextDaysSinceChange >= 3 &&
+        (lastBias20 >= 0.008 || recentPeakBias20 >= 0.018)
+      ) {
+        const highBiasLine = lastMa20 * 1.045;
+        nextDayHints.downgrade = {
+          targetLabel: 'Sell x2(高檔鎖利)',
+          conditionText: `若正乖離 ≥ +4.5% (約 ${fmtPt(highBiasLine)} 以上) 且收黑或得分 < 68，或拉高後跌破 5 日線 (約 ${fmtPt(lastMa5)}) 且得分 < 60，將提前獲利了結融資降回 2x（急殺跌破 ${fmtPt(crashLine)} 且 3 日均分 < 40 則清倉）`,
+          urgency:
+            lastBias20 >= 0.035 || (recentPeakBias20 >= 0.018 && lastRec.close <= lastMa5 * 1.005)
+              ? 'watch'
+              : 'normal',
+        };
+      } else {
+        nextDayHints.downgrade = {
+          targetLabel: 'Sell All (0x)',
+          conditionText: `若單日急殺跌破月線 -2.5% 防線 (約 ${fmtPt(crashLine)} 點) 且 3 日均分 < 40，將觸發趨勢破位清倉 (0x)`,
+          urgency: 'normal',
+        };
+      }
+    }
+  }
 
   return {
     markers,
@@ -1020,5 +1132,6 @@ export const calculateMarketStrategySignals = (
       scoreMa5: scoreMa5List[lastIdx] || 50,
     },
     events,
+    nextDayHints,
   };
 };
