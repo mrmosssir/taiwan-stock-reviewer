@@ -1,7 +1,85 @@
 import axios from 'axios';
+import {
+  CLOUD_WORKER_BASE,
+  getAuthToken,
+  notifyAuthInvalid,
+  workerFetch,
+} from './utils/authClient';
 
-const CLOUD_API_URL = 'https://cloud-stock-chooser.mrmosssir.workers.dev/api/stock-history';
-const CLOUD_PROXY_QUOTE_URL = 'https://cloud-stock-chooser.mrmosssir.workers.dev/api/get-realtime-quotes';
+// 為指向 cloud-stock-chooser Worker 的 axios 請求自動附加 Bearer Token 與 401 後踢前攔截
+axios.interceptors.request.use((config) => {
+  const url = String(config.url || '');
+  if (url.startsWith(CLOUD_WORKER_BASE)) {
+    const token = getAuthToken();
+    if (token) {
+      config.headers = config.headers || {};
+      (config.headers as any).Authorization = `Bearer ${token}`;
+    }
+  }
+  return config;
+});
+
+axios.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const url = String(error?.config?.url || '');
+    if (url.startsWith(CLOUD_WORKER_BASE) && error?.response?.status === 401 && getAuthToken()) {
+      const body = error.response.data;
+      notifyAuthInvalid({
+        code: body?.code,
+        message: body?.error || '登入階段已失效，請重新登入',
+      });
+    }
+    return Promise.reject(error);
+  }
+);
+
+const CLOUD_API_URL = `${CLOUD_WORKER_BASE}/api/stock-history`;
+const CLOUD_PROXY_QUOTE_URL = `${CLOUD_WORKER_BASE}/api/get-realtime-quotes`;
+
+export interface CloudWatchlistFolder {
+  id: string;
+  name: string;
+  stocks: string[];
+}
+
+export const fetchUserWatchlist = async (): Promise<{
+  hasSavedData: boolean;
+  folders: CloudWatchlistFolder[];
+  activeFolderId: string;
+} | null> => {
+  try {
+    const res = await workerFetch(`${CLOUD_WORKER_BASE}/api/user/watchlist`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data?.success) return null;
+    return {
+      hasSavedData: Boolean(data.hasSavedData),
+      folders: Array.isArray(data.folders) ? data.folders : [],
+      activeFolderId: String(data.activeFolderId || 'default'),
+    };
+  } catch (err) {
+    console.error('Error fetching cloud watchlist:', err);
+    return null;
+  }
+};
+
+export const saveUserWatchlist = async (
+  folders: CloudWatchlistFolder[],
+  activeFolderId: string
+): Promise<boolean> => {
+  try {
+    const res = await workerFetch(`${CLOUD_WORKER_BASE}/api/user/watchlist`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folders, activeFolderId }),
+    });
+    return res.ok;
+  } catch (err) {
+    console.error('Error saving cloud watchlist:', err);
+    return false;
+  }
+};
 
 export interface StockConceptTag {
   id: string;
@@ -173,7 +251,7 @@ export const fetchStockHistoryFull = async (
 export const fetchTicker = async (symbol: string): Promise<StockTicker> => {
   try {
     const fetchUrl = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/stock-info?id=${symbol}`;
-    const response = await fetch(fetchUrl);
+    const response = await workerFetch(fetchUrl);
     if (!response.ok) {
       throw new Error(`Failed to fetch stock info, status: ${response.status}`);
     }
@@ -213,7 +291,7 @@ export const fetchTickers = async (symbols: string[]): Promise<Record<string, St
   if (symbols.length === 0) return {};
   try {
     const fetchUrl = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/stock-info?ids=${symbols.join(',')}`;
-    const response = await fetch(fetchUrl);
+    const response = await workerFetch(fetchUrl);
     if (!response.ok) throw new Error(`Failed to fetch tickers, status: ${response.status}`);
     const data = await response.json();
     const result: Record<string, StockTicker> = {};
@@ -243,7 +321,7 @@ export const fetchTickers = async (symbols: string[]): Promise<Record<string, St
 export const fetchQuote = async (symbol: string): Promise<StockQuote> => {
   // 透過 Cloudflare Worker 代理打證交所 API (由後端負責清洗資料與格式化)
   const fetchUrl = `${CLOUD_PROXY_QUOTE_URL}?symbol=${symbol}`;
-  const response = await fetch(fetchUrl);
+  const response = await workerFetch(fetchUrl);
   const result = await response.json();
 
   if (!result.success || !result.data || result.data.length === 0) {
@@ -456,7 +534,7 @@ export const fetchFinancialStatements = async (symbol: string): Promise<Comprehe
   };
 
   try {
-    const response = await fetch(
+    const response = await workerFetch(
       `https://cloud-stock-chooser.mrmosssir.workers.dev/api/stock-financials?id=${encodeURIComponent(symbol)}`
     );
     if (!response.ok) return empty;
@@ -501,7 +579,7 @@ export const fetchFinancialStatements = async (symbol: string): Promise<Comprehe
 
 export const fetchLatestPicks = async (): Promise<{ symbol: string; [key: string]: any }[]> => {
   try {
-    const response = await fetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/latest-picks');
+    const response = await workerFetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/latest-picks');
     const result = await response.json();
     if (result.success && Array.isArray(result.data)) {
       return result.data;
@@ -564,7 +642,7 @@ export interface MajorHolderRankingsResponse {
 export const fetchMajorHolderRankings = async (limit = 15): Promise<MajorHolderRankingsResponse> => {
   try {
     const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/major-holder-rankings?limit=${limit}`;
-    const response = await fetch(url);
+    const response = await workerFetch(url);
     const result = await response.json();
     if (result.success) {
       return {
@@ -584,7 +662,7 @@ export const fetchMajorHolderRankings = async (limit = 15): Promise<MajorHolderR
 export const fetchInstRankings = async (rebuild = false): Promise<InstRankingsResponse> => {
   try {
     const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/inst-rankings${rebuild ? '?rebuild=1' : ''}`;
-    const response = await fetch(url);
+    const response = await workerFetch(url);
     const result = await response.json();
     if (result.success) {
       return {
@@ -636,7 +714,7 @@ export interface SectorFlowResponse {
 export const fetchSectorFlow = async (rebuild = false): Promise<SectorFlowResponse> => {
   try {
     const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/sector-flow${rebuild ? '?rebuild=1' : ''}`;
-    const response = await fetch(url);
+    const response = await workerFetch(url);
     const result = await response.json();
     if (result.success && Array.isArray(result.sectors)) {
       return {
@@ -728,7 +806,7 @@ export interface ConceptStocksResponse {
 }
 
 export const fetchConcepts = async (): Promise<ConceptsResponse> => {
-  const response = await fetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/concepts');
+  const response = await workerFetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/concepts');
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -744,7 +822,7 @@ export const fetchConcepts = async (): Promise<ConceptsResponse> => {
 
 export const fetchConceptStocks = async (conceptId: string): Promise<ConceptStocksResponse> => {
   const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/concept-stocks?id=${encodeURIComponent(conceptId)}`;
-  const response = await fetch(url);
+  const response = await workerFetch(url);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -766,7 +844,7 @@ export const fetchConceptStocks = async (conceptId: string): Promise<ConceptStoc
 };
 
 export const fetchIndustries = async (): Promise<IndustriesResponse> => {
-  const response = await fetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/industries');
+  const response = await workerFetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/industries');
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -782,7 +860,7 @@ export const fetchIndustries = async (): Promise<IndustriesResponse> => {
 
 export const fetchIndustryStocks = async (industry: string): Promise<IndustryStocksResponse> => {
   const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/industry-stocks?industry=${encodeURIComponent(industry)}`;
-  const response = await fetch(url);
+  const response = await workerFetch(url);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -882,7 +960,7 @@ export const normalizeMarketRecord = (raw: any): MarketDailyRecord => {
 
 export const fetchMarketLatest = async (): Promise<MarketDailyRecord | null> => {
   try {
-    const response = await fetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/market/latest');
+    const response = await workerFetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/market/latest');
     const result = await response.json();
     if (result.success && result.data) {
       return normalizeMarketRecord(result.data);
@@ -903,14 +981,14 @@ export const fetchMarketHistory = async (
     if (beforeDate) {
       params.set('before', beforeDate);
     }
-    const response = await fetch(`https://cloud-stock-chooser.mrmosssir.workers.dev/api/market/history?${params.toString()}`);
+    const response = await workerFetch(`https://cloud-stock-chooser.mrmosssir.workers.dev/api/market/history?${params.toString()}`);
     const result = await response.json();
     if (result.success && Array.isArray(result.data)) {
       const normalized: MarketDailyRecord[] = result.data.map(normalizeMarketRecord);
       const filtered = beforeDate ? normalized.filter((r) => r.date < beforeDate) : normalized;
       // 若遠端 Worker 尚未部署支援 before 參數，導致回傳最新 480 筆而被過濾為空，自動 fallback 以 days=all 取得對應區間
       if (beforeDate && filtered.length === 0 && result.hasMore === undefined) {
-        const allRes = await fetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/market/history?days=all');
+        const allRes = await workerFetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/market/history?days=all');
         const allJson = await allRes.json();
         if (allJson.success && Array.isArray(allJson.data)) {
           const allNorm: MarketDailyRecord[] = allJson.data.map(normalizeMarketRecord);

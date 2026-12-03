@@ -15,9 +15,16 @@ import {
   Trophy,
   LayoutGrid,
   Users,
+  Lock,
+  LogIn,
+  LogOut,
+  AlertCircle,
+  TrendingUp,
+  TrendingDown,
 } from 'lucide-react';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useWatchlist } from '../context/WatchlistContext';
+import { useAuth } from '../context/AuthContext';
 import {
   fetchLatestPicks,
   fetchInstRankings,
@@ -33,7 +40,28 @@ import type {
 } from '../api';
 import clsx from 'clsx';
 
+// 未登入時於毛玻璃後方展示的靜態假資料（僅視覺示意，不發送任何後端請求）
+const GUEST_MOCK_ROWS = [
+  { rank: 1, symbol: '8801', name: '雲端光電', industry: '光電半導體', price: 248.5, changePct: 6.42, badge: '週增 +4.85%', sub: '52.10% → 56.95%' },
+  { rank: 2, symbol: '8802', name: '智算科技', industry: 'AI 伺服器', price: 186.0, changePct: 4.18, badge: '週增 +3.92%', sub: '41.30% → 45.22%' },
+  { rank: 3, symbol: '8803', name: '矽光子精密', industry: '通訊網路', price: 312.0, changePct: 3.65, badge: '週增 +3.40%', sub: '63.80% → 67.20%' },
+  { rank: 4, symbol: '8804', name: '先進封測', industry: '半導體設備', price: 142.5, changePct: -1.04, badge: '週增 +2.98%', sub: '48.20% → 51.18%' },
+  { rank: 5, symbol: '8805', name: '綠能儲電', industry: '重電儲能', price: 95.8, changePct: 2.35, badge: '週增 +2.61%', sub: '38.45% → 41.06%' },
+  { rank: 6, symbol: '8806', name: '機電自動化', industry: '機器人概念', price: 164.0, changePct: 5.12, badge: '週增 +2.24%', sub: '44.90% → 47.14%' },
+  { rank: 7, symbol: '8807', name: '低軌通訊', industry: '衛星通訊', price: 78.4, changePct: 1.82, badge: '週增 +1.95%', sub: '36.12% → 38.07%' },
+  { rank: 8, symbol: '8808', name: '航太複材', industry: '軍工航太', price: 121.5, changePct: -0.41, badge: '週增 +1.78%', sub: '55.40% → 57.18%' },
+];
+
 export const Home = () => {
+  const {
+    user,
+    isAuthenticated,
+    isCheckingAuth,
+    authNotice,
+    openLoginModal,
+    logout,
+  } = useAuth();
+
   const {
     folders,
     activeFolderId,
@@ -70,8 +98,22 @@ export const Home = () => {
   const [tickersMap, setTickersMap] = useState<Record<string, StockTicker>>({});
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // 當切換到每日推薦時，去抓 API
+  // 登出時清空已載入的快取資料，避免殘留
   useEffect(() => {
+    if (!isAuthenticated) {
+      fetchedRef.current = false;
+      fetchedInstRef.current = false;
+      fetchedMajorHoldersRef.current = false;
+      setDailyPicks([]);
+      setInstRankings({ date: '', top1d: [], top6d: [], top12d: [] });
+      setMajorHolderRankings({ latestDate: '', prevDate: '', count: 0, data: [] });
+      setTickersMap({});
+    }
+  }, [isAuthenticated]);
+
+  // 當切換到每日推薦時，去抓 API（需已登入）
+  useEffect(() => {
+    if (!isAuthenticated) return;
     if (activeFolderId === 'daily_picks' && dailyPicks.length === 0 && !fetchedRef.current) {
       fetchedRef.current = true;
       setIsLoadingPicks(true);
@@ -80,10 +122,11 @@ export const Home = () => {
         setIsLoadingPicks(false);
       });
     }
-  }, [activeFolderId, dailyPicks.length]);
+  }, [isAuthenticated, activeFolderId, dailyPicks.length]);
 
-  // 當切換到外投成本排行時，去抓 API
+  // 當切換到外投成本排行時，去抓 API（需已登入）
   useEffect(() => {
+    if (!isAuthenticated) return;
     if (activeFolderId === 'inst_rankings' && !fetchedInstRef.current) {
       fetchedInstRef.current = true;
       setIsLoadingInst(true);
@@ -92,10 +135,11 @@ export const Home = () => {
         setIsLoadingInst(false);
       });
     }
-  }, [activeFolderId]);
+  }, [isAuthenticated, activeFolderId]);
 
-  // 當切換到 400 張大戶增持排行時，去抓 API
+  // 當切換到 400 張大戶增持排行時，去抓 API（需已登入）
   useEffect(() => {
+    if (!isAuthenticated) return;
     if (activeFolderId === 'major_holder_rankings' && !fetchedMajorHoldersRef.current) {
       fetchedMajorHoldersRef.current = true;
       setIsLoadingMajorHolders(true);
@@ -104,7 +148,7 @@ export const Home = () => {
         setIsLoadingMajorHolders(false);
       });
     }
-  }, [activeFolderId]);
+  }, [isAuthenticated, activeFolderId]);
 
   const handleCreateFolder = () => {
     const name = window.prompt('請輸入新資料夾名稱：');
@@ -171,8 +215,9 @@ export const Home = () => {
   };
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     loadBatchData(currentStocks);
-  }, [currentStocks.join(',')]);
+  }, [isAuthenticated, currentStocks.join(',')]);
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 font-sans transition-colors duration-200">
@@ -182,29 +227,58 @@ export const Home = () => {
             <LineChart size={24} strokeWidth={2.5} className="shrink-0 sm:w-7 sm:h-7" />
             <h1 className="text-base sm:text-xl font-bold tracking-tight text-gray-900 dark:text-white truncate">StockReview</h1>
           </div>
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            <Link
-              to="/industries"
-              className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-semibold transition-colors border border-indigo-200/50 dark:border-indigo-800/50 whitespace-nowrap"
-            >
-              <LayoutGrid size={14} className="shrink-0" />
-              <span>分類選股</span>
-            </Link>
-            <Link
-              to="/market"
-              className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-xs font-semibold transition-colors border border-blue-200/50 dark:border-blue-800/50 whitespace-nowrap"
-            >
-              <BarChart3 size={14} className="shrink-0" />
-              <span>大盤總覽</span>
-            </Link>
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            {isAuthenticated && (
+              <>
+                <Link
+                  to="/industries"
+                  className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-semibold transition-colors border border-indigo-200/50 dark:border-indigo-800/50 whitespace-nowrap"
+                >
+                  <LayoutGrid size={14} className="shrink-0" />
+                  <span>分類選股</span>
+                </Link>
+                <Link
+                  to="/market"
+                  className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-xs font-semibold transition-colors border border-blue-200/50 dark:border-blue-800/50 whitespace-nowrap"
+                >
+                  <BarChart3 size={14} className="shrink-0" />
+                  <span>大盤總覽</span>
+                </Link>
+              </>
+            )}
             <ThemeToggle />
+            {isAuthenticated && user ? (
+              <div className="flex items-center gap-1.5">
+                <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-gray-700/70 text-xs font-medium text-gray-700 dark:text-gray-200 max-w-[100px] truncate">
+                  {user.displayName}
+                </span>
+                <button
+                  type="button"
+                  onClick={logout}
+                  title="登出"
+                  className="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors cursor-pointer"
+                >
+                  <LogOut size={14} />
+                  <span className="hidden sm:inline">登出</span>
+                </button>
+              </div>
+            ) : !isCheckingAuth ? (
+              <button
+                type="button"
+                onClick={openLoginModal}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors shadow-xs cursor-pointer"
+              >
+                <LogIn size={14} />
+                <span>登入</span>
+              </button>
+            ) : null}
             <a
               href="https://github.com"
               target="_blank"
               rel="noreferrer"
-              className="hidden sm:inline-flex text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+              className="hidden md:inline-flex text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
             >
-              <Github size={20} />
+              <Github size={19} />
             </a>
           </div>
         </div>
@@ -215,6 +289,146 @@ export const Home = () => {
           <h2 className="text-xl sm:text-2xl font-bold mb-1 sm:mb-2">我的台股觀察名單</h2>
           <p className="text-xs sm:text-base text-gray-500 dark:text-gray-400">追蹤自選股最新收盤行情與全市場法人重倉動態</p>
         </header>
+
+        {isCheckingAuth ? (
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 p-14 text-center text-gray-400 dark:text-gray-500">
+            <span className="inline-block w-8 h-8 border-4 border-gray-200 dark:border-gray-700 border-t-blue-500 rounded-full animate-spin mb-3"></span>
+            <p className="text-sm">正在驗證登入狀態...</p>
+          </div>
+        ) : !isAuthenticated ? (
+          <>
+            {/* 未登入假頁籤列 */}
+            <div className="flex items-center gap-2 mb-4 overflow-x-auto pb-2 scrollbar-hide select-none opacity-65 pointer-events-none">
+              <div className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 whitespace-nowrap shrink-0">
+                <Sparkles size={16} />
+                每日推薦
+              </div>
+              <div className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 whitespace-nowrap shrink-0">
+                <Trophy size={16} />
+                外投成本排行 (Top 10)
+              </div>
+              <div className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 whitespace-nowrap shrink-0">
+                <Users size={16} />
+                400張大戶增持 (Top 15)
+              </div>
+              <div className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 whitespace-nowrap shrink-0">
+                預設名單
+              </div>
+            </div>
+
+            {/* 未登入毛玻璃假資料預覽區 */}
+            <div className="relative bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
+              {/* 底層模糊假資料列表 */}
+              <div
+                aria-hidden="true"
+                className="select-none pointer-events-none blur-[5px] opacity-80 divide-y divide-gray-100 dark:divide-gray-700"
+              >
+                <div className="p-4 sm:p-5 bg-gray-50/70 dark:bg-gray-800/70 flex items-center justify-between">
+                  <div className="space-y-1">
+                    <div className="text-sm font-bold text-gray-800 dark:text-gray-100">
+                      全市場精選個股與法人重倉追蹤清單
+                    </div>
+                    <div className="text-xs text-gray-500 dark:text-gray-400">
+                      即時同步波段啟動訊號、外投投入成本比與 400 張大戶持股變化
+                    </div>
+                  </div>
+                </div>
+                {GUEST_MOCK_ROWS.map((row) => {
+                  const isUp = row.changePct >= 0;
+                  return (
+                    <div
+                      key={row.symbol}
+                      className="flex items-center justify-between gap-3 p-3.5 sm:p-4 bg-white dark:bg-gray-800"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={clsx(
+                            'w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0',
+                            row.rank === 1 && 'bg-amber-400 text-amber-950',
+                            row.rank === 2 && 'bg-gray-300 text-gray-800 dark:bg-gray-600 dark:text-gray-100',
+                            row.rank === 3 && 'bg-amber-700/80 text-white',
+                            row.rank > 3 && 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+                          )}
+                        >
+                          {row.rank}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-gray-900 dark:text-white">{row.symbol}</span>
+                            <span className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate">{row.name}</span>
+                          </div>
+                          <span className="text-xs text-gray-400 dark:text-gray-500">{row.industry}</span>
+                        </div>
+                      </div>
+
+                      <div className="hidden sm:flex flex-col items-end gap-1 text-xs">
+                        <span className="px-2 py-0.5 rounded-md font-bold border bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800/60">
+                          {row.badge}
+                        </span>
+                        <span className="text-[11px] text-gray-400">{row.sub}</span>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <div className={clsx('font-bold tabular-nums', isUp ? 'text-red-500' : 'text-emerald-500')}>
+                          {row.price.toFixed(1)}
+                        </div>
+                        <div
+                          className={clsx(
+                            'inline-flex items-center gap-0.5 text-xs font-semibold tabular-nums',
+                            isUp ? 'text-red-500' : 'text-emerald-500'
+                          )}
+                        >
+                          {isUp ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                          {isUp ? '+' : ''}
+                          {row.changePct.toFixed(2)}%
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* 前景毛玻璃登入提示卡片 */}
+              <div className="absolute inset-0 flex items-center justify-center p-4 bg-gradient-to-b from-white/30 via-white/45 to-white/60 dark:from-gray-900/35 dark:via-gray-900/50 dark:to-gray-900/65">
+                <div className="w-full max-w-md rounded-2xl bg-white/88 dark:bg-gray-800/88 backdrop-blur-md border border-gray-200/80 dark:border-gray-700/80 shadow-xl px-6 py-7 text-center space-y-4">
+                  <div className="mx-auto w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-800/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                    <Lock size={22} />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
+                      請先登入以瀏覽完整行情與選股資料
+                    </h3>
+                    <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+                      登入後即可解鎖大盤多空籌碼、產業與概念分類選股、400 張大戶排行，並於雲端同步您的自選股清單。
+                    </p>
+                  </div>
+
+                  {authNotice && (
+                    <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 text-xs text-left">
+                      <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                      <span>{authNotice}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={openLoginModal}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
+                  >
+                    <LogIn size={16} />
+                    <span>立即登入</span>
+                  </button>
+
+                  <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                    本系統採內部申請制，未開放公開註冊；如需帳號請聯繫管理員
+                  </p>
+                </div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
 
         {/* 資料夾分頁區 */}
         <div className="flex items-center gap-2 mb-4 overflow-x-auto pb-2 scrollbar-hide">
@@ -279,12 +493,12 @@ export const Home = () => {
                 </button>
                 
                 {isActive && (
-                  <div className="flex items-center gap-0.5 pr-2 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                    <button onClick={() => handleRename(folder.id, folder.name)} className="p-1.5 sm:p-1 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300" title="重新命名">
+                  <div className="flex items-center gap-0.5 pr-2">
+                    <button onClick={() => handleRename(folder.id, folder.name)} className="p-1.5 sm:p-1 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 cursor-pointer" title="重新命名">
                       <Edit2 size={14} />
                     </button>
                     {folders.length > 1 && (
-                      <button onClick={() => handleDelete(folder.id)} className="p-1.5 sm:p-1 text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300" title="刪除">
+                      <button onClick={() => handleDelete(folder.id)} className="p-1.5 sm:p-1 text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 cursor-pointer" title="刪除">
                         <Trash2 size={14} />
                       </button>
                     )}
@@ -459,6 +673,8 @@ export const Home = () => {
             )}
           </div>
         </div>
+          </>
+        )}
       </main>
 
       <footer className="max-w-4xl mx-auto px-4 py-12 text-center text-gray-400 dark:text-gray-500 text-sm">
