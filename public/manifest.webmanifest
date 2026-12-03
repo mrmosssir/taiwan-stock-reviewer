@@ -1,6 +1,6 @@
 {
-  "name": "StockReview - 台股觀察名單",
-  "short_name": "StockReview",
+  "name": "觀察K",
+  "short_name": "觀察K",
   "description": "台股自動選股、大盤多空籌碼、產業概念與雲端自選股追蹤",
   "start_url": "/taiwan-stock-reviewer/",
   "scope": "/taiwan-stock-reviewer/",
