@@ -16,3 +16,13 @@ body {
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
+
+/* iOS / Android PWA 獨立 App 模式安全區（避免頂部動態島／瀏海與底部手勢條重疊） */
+@media (display-mode: standalone) {
+  nav.sticky {
+    padding-top: env(safe-area-inset-top);
+  }
+  body {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}

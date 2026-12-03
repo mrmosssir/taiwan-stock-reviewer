@@ -1,0 +1,31 @@
+{
+  "name": "StockReview - 台股觀察名單",
+  "short_name": "StockReview",
+  "description": "台股自動選股、大盤多空籌碼、產業概念與雲端自選股追蹤",
+  "start_url": "/taiwan-stock-reviewer/",
+  "scope": "/taiwan-stock-reviewer/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#111827",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/taiwan-stock-reviewer/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/taiwan-stock-reviewer/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/taiwan-stock-reviewer/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
