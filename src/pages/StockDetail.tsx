@@ -18,8 +18,8 @@ import type {
 } from '../api';
 import { KLineChart } from '../components/KLineChart';
 import { MarginChart } from '../components/MarginChart';
-import { ArrowLeft, Users, CreditCard, PieChart, TrendingUp, BarChart3, Wallet, Star, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
-import { calculateSignals, SIGNAL_STRATEGIES } from '../utils/signals';
+import { ArrowLeft, Users, CreditCard, PieChart, TrendingUp, BarChart3, Wallet, Star, Sparkles, ChevronDown, ChevronUp, ShieldAlert } from 'lucide-react';
+import { calculateSignalsWithExitHint, SIGNAL_STRATEGIES } from '../utils/signals';
 import { aggregateCandles, aggregateInstitutional } from '../utils/resample';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useWatchlist } from '../context/WatchlistContext';
@@ -397,9 +397,9 @@ export const StockDetail: React.FC = () => {
     };
   }, [institutional, instTab]);
 
-  // Calculate signals (完整歷史資料直接計算，確保狀態機與後端完全對齊)
-  const markers = useMemo(() => {
-    return calculateSignals(activeStrategy, displayCandles, displayInstitutional, ticker, financials);
+  // Calculate signals & next-period exit hint (完整歷史資料直接計算，確保狀態機與後端完全對齊)
+  const { markers, exitHint } = useMemo(() => {
+    return calculateSignalsWithExitHint(activeStrategy, displayCandles, displayInstitutional, ticker, financials);
   }, [activeStrategy, displayCandles, displayInstitutional, ticker, financials]);
 
   const initialVisibleBars = timeframe === 'M' ? 36 : timeframe === 'W' ? 60 : 120;
@@ -561,6 +561,52 @@ export const StockDetail: React.FC = () => {
             </div>
           </div>
         </div>
+        {/* 啟動／加碼持倉中：顯示下一期平倉價量條件 */}
+        {exitHint && (
+          <div
+            className={`mb-4 sm:mb-6 p-3.5 sm:p-4 rounded-2xl border shadow-xs text-xs transition-colors ${
+              exitHint.urgency === 'watch'
+                ? 'bg-amber-50/85 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700/80'
+                : 'bg-orange-50/50 dark:bg-orange-950/20 border-orange-200/80 dark:border-orange-900/50'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <ShieldAlert
+                size={16}
+                className={
+                  exitHint.urgency === 'watch'
+                    ? 'text-amber-600 dark:text-amber-400 shrink-0'
+                    : 'text-orange-500 shrink-0'
+                }
+              />
+              <span className="font-bold text-gray-900 dark:text-gray-100">
+                {timeframe === 'W' ? '下週' : timeframe === 'M' ? '下月' : '明日'}平倉條件預告
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-orange-500/15 text-orange-700 dark:text-orange-300 font-semibold">
+                {exitHint.positionLabel}
+              </span>
+              <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                ({exitHint.stageLabel}，滿足任一條件即觸發平倉)
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {exitHint.conditions.map((cond, idx) => (
+                <div
+                  key={idx}
+                  className={`inline-flex items-baseline gap-1.5 px-2.5 py-1.5 rounded-xl border leading-snug ${
+                    cond.highlight
+                      ? 'bg-red-50/90 dark:bg-red-950/45 border-red-200 dark:border-red-800/70 text-red-700 dark:text-red-300 font-semibold'
+                      : 'bg-white/80 dark:bg-gray-800/75 border-gray-200/80 dark:border-gray-700/80 text-gray-700 dark:text-gray-200'
+                  }`}
+                >
+                  <span className="font-bold shrink-0">{cond.label}：</span>
+                  <span className="tabular-nums">{cond.detail}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="bg-white dark:bg-gray-800 p-2.5 sm:p-4 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 mb-6 sm:mb-8">
            <KLineChart 
              data={displayCandles} 
