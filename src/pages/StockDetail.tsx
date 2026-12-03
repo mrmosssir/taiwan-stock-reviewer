@@ -397,10 +397,17 @@ export const StockDetail: React.FC = () => {
     };
   }, [institutional, instTab]);
 
-  // Calculate signals & next-period exit hint (完整歷史資料直接計算，確保狀態機與後端完全對齊)
+  // Calculate signals & next-period exit hint (完整歷史資料直接計算，日線套用台股 10% 跌停過濾)
   const { markers, exitHint } = useMemo(() => {
-    return calculateSignalsWithExitHint(activeStrategy, displayCandles, displayInstitutional, ticker, financials);
-  }, [activeStrategy, displayCandles, displayInstitutional, ticker, financials]);
+    return calculateSignalsWithExitHint(
+      activeStrategy,
+      displayCandles,
+      displayInstitutional,
+      ticker,
+      financials,
+      timeframe === 'D'
+    );
+  }, [activeStrategy, displayCandles, displayInstitutional, ticker, financials, timeframe]);
 
   const initialVisibleBars = timeframe === 'M' ? 36 : timeframe === 'W' ? 60 : 120;
 

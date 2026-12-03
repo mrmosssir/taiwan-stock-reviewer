@@ -93,7 +93,8 @@ const calculateTrendStrategyInternal = (
   candles: StockCandle[],
   institutional: InstitutionalData[],
   ticker: StockTicker | null = null,
-  financials?: ComprehensiveFinancials
+  financials?: ComprehensiveFinancials,
+  enforceDailyLimit = true
 ): StockSignalsWithHint => {
   if (candles.length < 60) {
     return { markers: [], exitHint: null };
@@ -422,29 +423,36 @@ const calculateTrendStrategyInternal = (
     const conditions: StockExitConditionItem[] = [];
     let urgency: 'normal' | 'watch' = 'normal';
     let stageLabel = '底部洗盤期';
+    // 台股日線單日跌停限制 10%：低於昨日收盤價 * 0.90 的價位明天不可能觸及，不顯示
+    const minReachableClose = enforceDailyLimit ? lastClose * 0.9 : 0;
+    const isReachable = (price: number) => price > 0 && price >= minReachableClose;
 
     if (isLargeCap) {
       stageLabel = '大型權值股';
       const prev20Low = Math.min(...lows.slice(Math.max(0, lastIdx - 19), lastIdx + 1));
-      conditions.push({
-        label: '波段破低',
-        detail: `收盤 < ${fmtPrice(prev20Low)} 元（近 20 日低點）`,
-        highlight: lastClose <= prev20Low * 1.02,
-      });
-      if (lastClose <= prev20Low * 1.02) urgency = 'watch';
+      if (isReachable(prev20Low)) {
+        conditions.push({
+          label: '波段破低',
+          detail: `收盤 < ${fmtPrice(prev20Low)} 元（近 20 日低點）`,
+          highlight: lastClose <= prev20Low * 1.02,
+        });
+        if (lastClose <= prev20Low * 1.02) urgency = 'watch';
+      }
 
       if (nextDuration <= 10 && startPrice > 0) {
         const stopPrice = startPrice * 0.92;
-        conditions.push({
-          label: '起漲停損',
-          detail: `收盤 < ${fmtPrice(stopPrice)} 元（起漲價 -8%）`,
-          highlight: lastClose <= stopPrice * 1.02,
-        });
-        if (lastClose <= stopPrice * 1.02) urgency = 'watch';
+        if (isReachable(stopPrice)) {
+          conditions.push({
+            label: '起漲停損',
+            detail: `收盤 < ${fmtPrice(stopPrice)} 元（起漲價 -8%）`,
+            highlight: lastClose <= stopPrice * 1.02,
+          });
+          if (lastClose <= stopPrice * 1.02) urgency = 'watch';
+        }
       }
 
       if (lastM20 > 0) {
-        if (lastClose < lastM20 && prevClose < lastM20) {
+        if (lastClose < lastM20 && prevClose < lastM20 && isReachable(lastM20)) {
           urgency = 'watch';
           conditions.unshift({
             label: '連破月線警戒',
@@ -453,12 +461,14 @@ const calculateTrendStrategyInternal = (
           });
         } else {
           const ma20Guard = lastM20 * 0.99;
-          conditions.push({
-            label: '月線＋法人',
-            detail: `收盤 < ${fmtPrice(ma20Guard)} 元（MA20 -1%）且近 3 日外投合計賣超`,
-            highlight: lastClose < lastM20,
-          });
-          if (lastClose < lastM20) urgency = 'watch';
+          if (isReachable(ma20Guard)) {
+            conditions.push({
+              label: '月線＋法人',
+              detail: `收盤 < ${fmtPrice(ma20Guard)} 元（MA20 -1%）且近 3 日外投合計賣超`,
+              highlight: lastClose < lastM20,
+            });
+            if (lastClose < lastM20) urgency = 'watch';
+          }
         }
       }
     } else {
@@ -466,7 +476,7 @@ const calculateTrendStrategyInternal = (
 
       if (maxGain > 0.4) {
         stageLabel = '主升狂飆期';
-        if (lastM10 > 0 && lastClose < lastM10) {
+        if (lastM10 > 0 && lastClose < lastM10 && isReachable(lastM10)) {
           urgency = 'watch';
           conditions.push({
             label: '10日線警戒',
@@ -474,7 +484,7 @@ const calculateTrendStrategyInternal = (
             highlight: true,
           });
         }
-        if (lastM20 > 0) {
+        if (isReachable(lastM20)) {
           conditions.push({
             label: '破月線',
             detail: `收盤 < ${fmtPrice(lastM20)} 元（MA20）`,
@@ -484,23 +494,27 @@ const calculateTrendStrategyInternal = (
         }
         if (highestPrice > 0 && lastM10 > 0) {
           const trailPrice = highestPrice * 0.85;
-          conditions.push({
-            label: '高檔回檔停利',
-            detail: `收盤 < ${fmtPrice(trailPrice)} 元（高點回撤 15%）且低於 10MA (${fmtPrice(lastM10)} 元)`,
-            highlight: lastClose <= trailPrice * 1.03,
-          });
+          if (isReachable(Math.min(trailPrice, lastM10))) {
+            conditions.push({
+              label: '高檔回檔停利',
+              detail: `收盤 < ${fmtPrice(trailPrice)} 元（高點回撤 15%）且低於 10MA (${fmtPrice(lastM10)} 元)`,
+              highlight: lastClose <= trailPrice * 1.03,
+            });
+          }
         }
       } else if (maxGain >= 0.15) {
         stageLabel = '波段成長期';
         const prev8Low = Math.min(...lows.slice(Math.max(0, lastIdx - 7), lastIdx + 1));
-        conditions.push({
-          label: '波段破低',
-          detail: `收盤 < ${fmtPrice(prev8Low)} 元（近 8 日低點）`,
-          highlight: lastClose <= prev8Low * 1.02,
-        });
-        if (lastClose <= prev8Low * 1.02) urgency = 'watch';
+        if (isReachable(prev8Low)) {
+          conditions.push({
+            label: '波段破低',
+            detail: `收盤 < ${fmtPrice(prev8Low)} 元（近 8 日低點）`,
+            highlight: lastClose <= prev8Low * 1.02,
+          });
+          if (lastClose <= prev8Low * 1.02) urgency = 'watch';
+        }
 
-        if (lastM20 > 0) {
+        if (isReachable(lastM20)) {
           if (lastClose < lastM20) {
             urgency = 'watch';
             conditions.unshift({
@@ -518,25 +532,29 @@ const calculateTrendStrategyInternal = (
       } else {
         stageLabel = '底部洗盤期';
         const prev15Low = Math.min(...lows.slice(Math.max(0, lastIdx - 14), lastIdx + 1));
-        conditions.push({
-          label: '波段破低',
-          detail: `收盤 < ${fmtPrice(prev15Low)} 元（近 15 日低點）`,
-          highlight: lastClose <= prev15Low * 1.02,
-        });
-        if (lastClose <= prev15Low * 1.02) urgency = 'watch';
+        if (isReachable(prev15Low)) {
+          conditions.push({
+            label: '波段破低',
+            detail: `收盤 < ${fmtPrice(prev15Low)} 元（近 15 日低點）`,
+            highlight: lastClose <= prev15Low * 1.02,
+          });
+          if (lastClose <= prev15Low * 1.02) urgency = 'watch';
+        }
 
         if (nextDuration <= 10 && startPrice > 0) {
           const stopPrice = startPrice * 0.92;
-          conditions.push({
-            label: '起漲停損',
-            detail: `收盤 < ${fmtPrice(stopPrice)} 元（起漲價 -8%）`,
-            highlight: lastClose <= stopPrice * 1.02,
-          });
-          if (lastClose <= stopPrice * 1.02) urgency = 'watch';
+          if (isReachable(stopPrice)) {
+            conditions.push({
+              label: '起漲停損',
+              detail: `收盤 < ${fmtPrice(stopPrice)} 元（起漲價 -8%）`,
+              highlight: lastClose <= stopPrice * 1.02,
+            });
+            if (lastClose <= stopPrice * 1.02) urgency = 'watch';
+          }
         }
 
         if (lastM20 > 0) {
-          if (lastClose < lastM20 && prevClose < lastM20) {
+          if (lastClose < lastM20 && prevClose < lastM20 && isReachable(lastM20)) {
             urgency = 'watch';
             conditions.unshift({
               label: '連破月線警戒',
@@ -545,18 +563,20 @@ const calculateTrendStrategyInternal = (
             });
           } else {
             const ma20Guard = lastM20 * 0.98;
-            conditions.push({
-              label: '月線＋法人',
-              detail: `收盤 < ${fmtPrice(ma20Guard)} 元（MA20 -2%）且法人賣超`,
-              highlight: lastClose < lastM20,
-            });
-            if (lastClose < lastM20) urgency = 'watch';
+            if (isReachable(ma20Guard)) {
+              conditions.push({
+                label: '月線＋法人',
+                detail: `收盤 < ${fmtPrice(ma20Guard)} 元（MA20 -2%）且法人賣超`,
+                highlight: lastClose < lastM20,
+              });
+              if (lastClose < lastM20) urgency = 'watch';
+            }
           }
         }
       }
 
-      // 中小型股共用：爆量長黑防線（具體張數 + 10MA 價位）
-      if (lastM5v > 0 && lastM10 > 0) {
+      // 中小型股共用：爆量長黑防線（具體張數 + 10MA 價位，且 10MA 需在明日跌停範圍內）
+      if (lastM5v > 0 && isReachable(lastM10)) {
         conditions.push({
           label: '爆量長黑',
           detail: `開高收黑跌 > 5%、量 > ${fmtVolLots(lastM5v * 3)}（5日均量 3 倍）且收 < ${fmtPrice(lastM10)} 元（MA10）`,
@@ -581,7 +601,8 @@ const calculateStrategy2Internal = (
   candles: StockCandle[],
   _institutional: InstitutionalData[],
   _ticker: StockTicker | null = null,
-  _financials?: ComprehensiveFinancials
+  _financials?: ComprehensiveFinancials,
+  enforceDailyLimit = true
 ): StockSignalsWithHint => {
   if (candles.length < 60) return { markers: [], exitHint: null };
 
@@ -759,8 +780,9 @@ const calculateStrategy2Internal = (
   if (positionState > 0 && lastIdx >= 0) {
     const lastClose = closes[lastIdx];
     const lastM10 = ma10[lastIdx] ?? 0;
+    const minReachableClose = enforceDailyLimit ? lastClose * 0.9 : 0;
 
-    if (positionState === 1 && anchorLow > 0) {
+    if (positionState === 1 && anchorLow > 0 && anchorLow >= minReachableClose) {
       const nearStop = lastClose <= anchorLow * 1.03;
       exitHint = {
         positionLabel: '啟動中 (第 1 檔)',
@@ -774,8 +796,8 @@ const calculateStrategy2Internal = (
           },
         ],
       };
-    } else if (positionState >= 2 && daysBelow10MA >= 3 && lastM10 > 0) {
-      // 僅當已連 3 日低於 10MA（明天再一天就滿 4 日平倉）時才提示
+    } else if (positionState >= 2 && daysBelow10MA >= 3 && lastM10 > 0 && lastM10 >= minReachableClose) {
+      // 僅當已連 3 日低於 10MA（明天再一天就滿 4 日平倉）且在跌停範圍內才提示
       exitHint = {
         positionLabel: `已加碼 (第 ${positionState} 檔)`,
         stageLabel: '主力吸籌策略',
@@ -799,15 +821,16 @@ export const calculateSignalsWithExitHint = (
   candles: StockCandle[],
   institutional: InstitutionalData[],
   ticker: StockTicker | null = null,
-  financials?: ComprehensiveFinancials
+  financials?: ComprehensiveFinancials,
+  enforceDailyLimit = true
 ): StockSignalsWithHint => {
   switch (strategyId) {
     case 'trend_v1':
-      return calculateTrendStrategyInternal(candles, institutional, ticker, financials);
+      return calculateTrendStrategyInternal(candles, institutional, ticker, financials, enforceDailyLimit);
     case 'strategy_2':
-      return calculateStrategy2Internal(candles, institutional, ticker, financials);
+      return calculateStrategy2Internal(candles, institutional, ticker, financials, enforceDailyLimit);
     default:
-      return calculateTrendStrategyInternal(candles, institutional, ticker, financials);
+      return calculateTrendStrategyInternal(candles, institutional, ticker, financials, enforceDailyLimit);
   }
 };
 
