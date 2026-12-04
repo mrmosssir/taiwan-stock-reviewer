@@ -52,11 +52,18 @@ export function aggregateCandles(
     let high = first.high;
     let low = first.low;
     let totalVolume = 0;
+    let totalTradeValue = 0;
+    let allHaveTradeValue = true;
 
     for (const c of group) {
       if (c.high > high) high = c.high;
       if (c.low < low) low = c.low;
       totalVolume += c.volume || 0;
+      if ((c.tradeValue || 0) > 0) {
+        totalTradeValue += c.tradeValue || 0;
+      } else {
+        allHaveTradeValue = false;
+      }
     }
 
     aggregated.push({
@@ -66,6 +73,7 @@ export function aggregateCandles(
       low,
       close: last.close,
       volume: totalVolume,
+      tradeValue: allHaveTradeValue ? totalTradeValue : 0,
     });
   }
 

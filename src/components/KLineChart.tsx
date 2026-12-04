@@ -136,7 +136,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
 
   const isDarkMode = propDarkMode !== undefined ? propDarkMode : internalDarkMode;
 
-  // 計算外資＋投信 12 日 / 60 日滾動加權平均買進成本價（與後端外投本比公式對齊）
+  // 計算外資＋投信 12 日 / 60 日滾動真實持倉成本線（真實日均價 VWAP + 外資/投信獨立 FIFO 先進先出庫存，與後端公式完全對齊）
   const instCostSeriesData = useMemo(() => {
     const cost12: (number | undefined)[] = [];
     const cost60: (number | undefined)[] = [];
@@ -144,32 +144,74 @@ export const KLineChart: React.FC<KLineChartProps> = ({
       return { cost12, cost60 };
     }
 
-    const instMap = new Map<string, number>();
+    const instMap = new Map<string, { foreign: number; trust: number }>();
     for (const item of institutional) {
-      const shares = (Number(item.netForeign) || 0) + (Number(item.netTrust) || 0);
-      instMap.set(item.date, shares);
+      instMap.set(item.date, {
+        foreign: Number(item.netForeign) || 0,
+        trust: Number(item.netTrust) || 0,
+      });
     }
 
-    const getAvgPrice = (c: StockCandle) =>
-      c.open > 0 && c.high > 0 && c.low > 0 ? (c.open + c.high + c.low + c.close) / 4 : c.close;
-
-    const calcRolling = (endIdx: number, windowSize: number): number | undefined => {
-      let totalBuyShares = 0;
-      let totalBuyAmount = 0;
-      const startIdx = Math.max(0, endIdx - windowSize + 1);
-      for (let j = startIdx; j <= endIdx; j++) {
-        const shares = instMap.get(data[j].date) || 0;
-        if (shares > 0) {
-          totalBuyShares += shares;
-          totalBuyAmount += shares * getAvgPrice(data[j]);
+    const getAvgPrice = (c: StockCandle) => {
+      const tv = Number(c.tradeValue) || 0;
+      const vol = Number(c.volume) || 0;
+      if (tv > 0 && vol > 0) {
+        const vwap = tv / vol;
+        if (c.low > 0 && c.high > 0) {
+          if (vwap >= c.low * 0.99 && vwap <= c.high * 1.01) return vwap;
+        } else if (vwap > 0) {
+          return vwap;
         }
       }
-      return totalBuyShares > 0 ? Number((totalBuyAmount / totalBuyShares).toFixed(2)) : undefined;
+      return c.open > 0 && c.high > 0 && c.low > 0 ? (c.open + c.high + c.low + c.close) / 4 : c.close;
+    };
+
+    const applyFifoFlow = (queue: { shares: number; price: number }[], shares: number, price: number) => {
+      if (shares > 0) {
+        queue.push({ shares, price });
+      } else if (shares < 0) {
+        let rem = -shares;
+        while (rem > 0 && queue.length > 0) {
+          const front = queue[0];
+          if (front.shares <= rem) {
+            rem -= front.shares;
+            queue.shift();
+          } else {
+            front.shares -= rem;
+            rem = 0;
+          }
+        }
+      }
+    };
+
+    const calcRollingFifo = (endIdx: number, windowSize: number): number | undefined => {
+      const foreignLots: { shares: number; price: number }[] = [];
+      const trustLots: { shares: number; price: number }[] = [];
+      const startIdx = Math.max(0, endIdx - windowSize + 1);
+      for (let j = startIdx; j <= endIdx; j++) {
+        const flow = instMap.get(data[j].date);
+        if (!flow) continue;
+        const avgP = getAvgPrice(data[j]);
+        if (avgP <= 0) continue;
+        applyFifoFlow(foreignLots, flow.foreign, avgP);
+        applyFifoFlow(trustLots, flow.trust, avgP);
+      }
+      let totalShares = 0;
+      let totalAmount = 0;
+      for (const lot of foreignLots) {
+        totalShares += lot.shares;
+        totalAmount += lot.shares * lot.price;
+      }
+      for (const lot of trustLots) {
+        totalShares += lot.shares;
+        totalAmount += lot.shares * lot.price;
+      }
+      return totalShares > 0 ? Number((totalAmount / totalShares).toFixed(2)) : undefined;
     };
 
     for (let i = 0; i < data.length; i++) {
-      cost12.push(calcRolling(i, 12));
-      cost60.push(calcRolling(i, 60));
+      cost12.push(calcRollingFifo(i, 12));
+      cost60.push(calcRollingFifo(i, 60));
     }
 
     return { cost12, cost60 };

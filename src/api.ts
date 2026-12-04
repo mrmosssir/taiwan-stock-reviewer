@@ -123,6 +123,7 @@ export interface StockCandle {
   low: number;
   close: number;
   volume: number;
+  tradeValue?: number;
 }
 
 export interface DividendData {
@@ -171,6 +172,7 @@ export interface StockCandle {
   low: number;
   close: number;
   volume: number;
+  tradeValue?: number;
 }
 
 export const fetchHistoricalCandles = async (
@@ -204,7 +206,8 @@ export const fetchHistoricalCandles = async (
         high: item.high,
         low: item.low,
         close: item.close,
-        volume: item.volume
+        volume: item.volume,
+        tradeValue: Number(item.tradeValue) || 0
       }));
 
     return data; // Data from R2 is already sorted chronologically
@@ -231,6 +234,7 @@ export const fetchStockHistoryFull = async (
       low: item.low,
       close: item.close,
       volume: item.volume,
+      tradeValue: Number(item.tradeValue) || 0,
     }));
 
     const institutional: InstitutionalData[] = rawData.map((item: any) => ({
