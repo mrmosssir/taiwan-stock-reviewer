@@ -643,7 +643,7 @@ export interface MajorHolderRankingsResponse {
   data: MajorHolderRankingItem[];
 }
 
-export const fetchMajorHolderRankings = async (limit = 15): Promise<MajorHolderRankingsResponse> => {
+export const fetchMajorHolderRankings = async (limit = 20): Promise<MajorHolderRankingsResponse> => {
   try {
     const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/major-holder-rankings?limit=${limit}`;
     const response = await workerFetch(url);
@@ -722,7 +722,7 @@ export interface ChipCleanlinessRankingsResponse {
 }
 
 export const fetchChipCleanlinessRankings = async (
-  limit = 15
+  limit = 20
 ): Promise<ChipCleanlinessRankingsResponse> => {
   try {
     const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/chip-cleanliness-rankings?limit=${limit}`;

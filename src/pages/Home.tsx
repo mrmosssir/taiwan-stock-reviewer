@@ -169,7 +169,7 @@ export const Home = () => {
     if (activeFolderId === 'major_holder_rankings' && !fetchedMajorHoldersRef.current) {
       fetchedMajorHoldersRef.current = true;
       setIsLoadingMajorHolders(true);
-      fetchMajorHolderRankings(15).then(res => {
+      fetchMajorHolderRankings(20).then(res => {
         setMajorHolderRankings(res);
         setIsLoadingMajorHolders(false);
       });
@@ -182,7 +182,7 @@ export const Home = () => {
     if (activeFolderId === 'chip_cleanliness' && !fetchedChipCleanlinessRef.current) {
       fetchedChipCleanlinessRef.current = true;
       setIsLoadingChipCleanliness(true);
-      fetchChipCleanlinessRankings(15).then(res => {
+      fetchChipCleanlinessRankings(20).then(res => {
         setChipCleanlinessRankings(res);
         setIsLoadingChipCleanliness(false);
       });
@@ -357,11 +357,11 @@ export const Home = () => {
               </div>
               <div className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 whitespace-nowrap shrink-0">
                 <Trophy size={16} />
-                外投成本排行 (Top 10)
+                外投成本排行 (Top 20)
               </div>
               <div className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 whitespace-nowrap shrink-0">
                 <Users size={16} />
-                400張大戶增持 (Top 15)
+                400張大戶增持 (Top 20)
               </div>
               <div className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700 whitespace-nowrap shrink-0">
                 預設名單
@@ -507,7 +507,7 @@ export const Home = () => {
             )}
           >
             <Trophy size={16} />
-            外投成本排行 (Top 10)
+            外投成本排行 (Top 20)
           </button>
 
           <button
@@ -520,7 +520,7 @@ export const Home = () => {
             )}
           >
             <Users size={16} />
-            400張大戶增持 (Top 15)
+            400張大戶增持 (Top 20)
           </button>
 
           <button
@@ -533,7 +533,7 @@ export const Home = () => {
             )}
           >
             <ShieldCheck size={16} />
-            籌碼潔淨度 (Top 15)
+            籌碼潔淨度 (Top 20)
           </button>
 
           <div className="w-px h-6 bg-gray-300 dark:bg-gray-700 mx-1 shrink-0"></div>
@@ -587,7 +587,7 @@ export const Home = () => {
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-gray-900 dark:text-white text-sm">
-                    🏦 全市場 1,800 檔「外資＋投信」投入成本佔總市值比 Top 10
+                    🏦 全市場 1,800 檔「外資＋投信」投入成本佔總市值比 Top 20
                   </span>
                   {instRankings.date && (
                     <span className="text-xs text-gray-400 dark:text-gray-500">
@@ -596,7 +596,7 @@ export const Home = () => {
                   )}
                 </div>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  公式：期間外資與投信累積投入成本總金額 (買賣超股數 × 當日均價) ÷ 該檔股票總市值，由高往低取前 10 名
+                  公式：期間外資與投信累積投入成本總金額 (買賣超股數 × 當日均價) ÷ 該檔股票總市值，由高往低取前 20 名
                 </p>
               </div>
 
@@ -614,7 +614,7 @@ export const Home = () => {
                       )}
                     >
                       <span className="sm:hidden">{p === '1d' ? '1日佔比' : p === '6d' ? '6日佔比' : '12日佔比'}</span>
-                      <span className="hidden sm:inline">{p === '1d' ? '1日佔比 Top 10' : p === '6d' ? '6日佔比 Top 10' : '12日佔比 Top 10'}</span>
+                      <span className="hidden sm:inline">{p === '1d' ? '1日佔比 Top 20' : p === '6d' ? '6日佔比 Top 20' : '12日佔比 Top 20'}</span>
                     </button>
                   ))}
                 </div>
@@ -641,7 +641,7 @@ export const Home = () => {
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-bold text-gray-900 dark:text-white text-sm">
-                    🐋 集保 400 張以上大戶週增持比例 Top 15
+                    🐋 集保 400 張以上大戶週增持比例 Top 20
                   </span>
                   {majorHolderRankings.latestDate && majorHolderRankings.prevDate && (
                     <span className="text-xs text-gray-400 dark:text-gray-500">
@@ -650,14 +650,14 @@ export const Home = () => {
                   )}
                 </div>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  統計每週集保股權分散表 400 張以上級距（400~1000+張）持股佔比，依最新一週較上一週增加百分點由高至低取前 15 名（已排除近 5 日均量小於 200 張之低流動性個股）
+                  統計每週集保股權分散表 400 張以上級距（400~1000+張）持股佔比，依最新一週較上一週增加百分點由高至低取前 20 名（已排除近 5 日均量小於 200 張之低流動性個股）
                 </p>
               </div>
 
               <button
                 onClick={() => {
                   setIsLoadingMajorHolders(true);
-                  fetchMajorHolderRankings(15).then(res => {
+                  fetchMajorHolderRankings(20).then(res => {
                     setMajorHolderRankings(res);
                     setIsLoadingMajorHolders(false);
                   });
@@ -676,8 +676,8 @@ export const Home = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-bold text-gray-900 dark:text-white text-sm">
                     {chipCleanlinessMode === 'clean'
-                      ? '🛡️ 全市場「籌碼潔淨度」0~100 評分 Top 15'
-                      : '🚨 全市場「大戶偷烙跑 / 籌碼凌亂」警訊 Top 15'}
+                      ? '🛡️ 全市場「籌碼潔淨度」0~100 評分 Top 20'
+                      : '🚨 全市場「大戶偷烙跑 / 籌碼凌亂」警訊 Top 20'}
                   </span>
                   {chipCleanlinessRankings.tdccDate && (
                     <span className="text-xs text-gray-400 dark:text-gray-500">
@@ -705,7 +705,7 @@ export const Home = () => {
                         : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
                     )}
                   >
-                    最乾淨 Top 15
+                    最乾淨 Top 20
                   </button>
                   <button
                     onClick={() => setChipCleanlinessMode('alert')}
@@ -723,7 +723,7 @@ export const Home = () => {
                 <button
                   onClick={() => {
                     setIsLoadingChipCleanliness(true);
-                    fetchChipCleanlinessRankings(15).then(res => {
+                    fetchChipCleanlinessRankings(20).then(res => {
                       setChipCleanlinessRankings(res);
                       setIsLoadingChipCleanliness(false);
                     });
@@ -763,9 +763,9 @@ export const Home = () => {
                 <span className="inline-block w-8 h-8 border-4 border-gray-200 border-t-blue-500 rounded-full animate-spin mb-4"></span>
                 <p>
                   {isInstRankings
-                    ? '計算全市場外投成本佔市值 Top 10 中...'
+                    ? '計算全市場外投成本佔市值 Top 20 中...'
                     : isMajorHolderRankings
-                    ? '載入集保 400 張大戶週增持 Top 15 中...'
+                    ? '載入集保 400 張大戶週增持 Top 20 中...'
                     : isChipCleanliness
                     ? '計算全市場籌碼潔淨度 0~100 評分中...'
                     : '載入推薦名單中...'}
