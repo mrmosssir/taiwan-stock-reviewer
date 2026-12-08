@@ -663,6 +663,119 @@ export const fetchMajorHolderRankings = async (limit = 15): Promise<MajorHolderR
   }
 };
 
+export type ChipCleanlinessStatus =
+  | 'ultra_clean'
+  | 'clean'
+  | 'neutral'
+  | 'messy'
+  | 'dump_alert';
+
+export interface ChipCleanlinessBreakdown {
+  majorScore: number;
+  retailScore: number;
+  marginScore: number;
+  instScore: number;
+  dumpPenalty: number;
+}
+
+export interface ChipCleanlinessItem {
+  symbol: string;
+  name: string;
+  industry: string;
+  type: string;
+  close: number;
+  change: number;
+  changePct: number;
+  lastDate: string;
+  avgVolumeLots: number;
+  score: number;
+  status: ChipCleanlinessStatus;
+  statusLabel: string;
+  tags: string[];
+  breakdown: ChipCleanlinessBreakdown;
+  latestRatio400: number;
+  prevRatio400: number;
+  diff400: number;
+  latestTotalHolders: number;
+  prevTotalHolders: number;
+  holdersChangePct: number;
+  hasMarginData: boolean;
+  marginBalance: number;
+  marginLimit: number;
+  marginUsagePct: number;
+  marginDiff5d: number;
+  marginChange5dPct: number;
+  shortBalance: number;
+  shortMarginRatio: number;
+  instNet6dLots: number;
+  instRatio6d: number;
+  priceChange5dPct: number;
+}
+
+export interface ChipCleanlinessRankingsResponse {
+  tdccDate: string;
+  tdccPrevDate: string;
+  marginDate: string;
+  marginPrevDate: string;
+  cleanTop: ChipCleanlinessItem[];
+  alertTop: ChipCleanlinessItem[];
+}
+
+export const fetchChipCleanlinessRankings = async (
+  limit = 15
+): Promise<ChipCleanlinessRankingsResponse> => {
+  try {
+    const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/chip-cleanliness-rankings?limit=${limit}`;
+    const response = await workerFetch(url);
+    const result = await response.json();
+    if (result.success) {
+      return {
+        tdccDate: result.tdccDate || '',
+        tdccPrevDate: result.tdccPrevDate || '',
+        marginDate: result.marginDate || '',
+        marginPrevDate: result.marginPrevDate || '',
+        cleanTop: Array.isArray(result.cleanTop) ? result.cleanTop : [],
+        alertTop: Array.isArray(result.alertTop) ? result.alertTop : [],
+      };
+    }
+    return { tdccDate: '', tdccPrevDate: '', marginDate: '', marginPrevDate: '', cleanTop: [], alertTop: [] };
+  } catch (error) {
+    console.error('Error fetching chip cleanliness rankings:', error);
+    return { tdccDate: '', tdccPrevDate: '', marginDate: '', marginPrevDate: '', cleanTop: [], alertTop: [] };
+  }
+};
+
+export interface SingleStockChipCleanlinessResponse {
+  tdccDate: string;
+  tdccPrevDate: string;
+  marginDate: string;
+  marginPrevDate: string;
+  item: ChipCleanlinessItem | null;
+}
+
+export const fetchStockChipCleanliness = async (
+  symbol: string
+): Promise<SingleStockChipCleanlinessResponse> => {
+  try {
+    const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/stock-chip-cleanliness?id=${encodeURIComponent(symbol)}`;
+    const response = await workerFetch(url);
+    const result = await response.json();
+    if (result.success) {
+      return {
+        tdccDate: result.tdccDate || '',
+        tdccPrevDate: result.tdccPrevDate || '',
+        marginDate: result.marginDate || '',
+        marginPrevDate: result.marginPrevDate || '',
+        item: result.item || null,
+      };
+    }
+    return { tdccDate: '', tdccPrevDate: '', marginDate: '', marginPrevDate: '', item: null };
+  } catch (error) {
+    console.error(`Error fetching chip cleanliness for ${symbol}:`, error);
+    return { tdccDate: '', tdccPrevDate: '', marginDate: '', marginPrevDate: '', item: null };
+  }
+};
+
 export const fetchInstRankings = async (rebuild = false): Promise<InstRankingsResponse> => {
   try {
     const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/inst-rankings${rebuild ? '?rebuild=1' : ''}`;

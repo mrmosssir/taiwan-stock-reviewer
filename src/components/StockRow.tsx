@@ -1,7 +1,12 @@
 import React from 'react';
 import { Trash2, TrendingUp, TrendingDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { StockTicker, InstCostRankingItem, MajorHolderRankingItem } from '../api';
+import type {
+  StockTicker,
+  InstCostRankingItem,
+  MajorHolderRankingItem,
+  ChipCleanlinessItem,
+} from '../api';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -20,6 +25,7 @@ interface StockRowProps {
   instRanking?: InstCostRankingItem;
   activeInstPeriod?: '1d' | '6d' | '12d';
   majorHolderRanking?: MajorHolderRankingItem;
+  chipCleanliness?: ChipCleanlinessItem;
 }
 
 export const StockRow: React.FC<StockRowProps> = ({
@@ -33,8 +39,9 @@ export const StockRow: React.FC<StockRowProps> = ({
   instRanking,
   activeInstPeriod = '1d',
   majorHolderRanking,
+  chipCleanliness,
 }) => {
-  if (loading && !ticker && !instRanking && !majorHolderRanking) {
+  if (loading && !ticker && !instRanking && !majorHolderRanking && !chipCleanliness) {
     return (
       <div className="animate-pulse flex items-center justify-between p-4 bg-white dark:bg-gray-800 border-b border-gray-100 dark:border-gray-700">
         <div className="flex gap-4">
@@ -59,31 +66,34 @@ export const StockRow: React.FC<StockRowProps> = ({
     );
   }
 
-  const displayName = ticker?.name || instRanking?.name || majorHolderRanking?.name || '';
+  const displayName =
+    ticker?.name || instRanking?.name || majorHolderRanking?.name || chipCleanliness?.name || '';
   const displaySub =
     ticker?.exchange ||
     ticker?.market ||
     instRanking?.industry ||
     majorHolderRanking?.industry ||
+    chipCleanliness?.industry ||
     '';
   const displayPrice =
     ticker?.lastClose !== undefined && ticker?.lastClose !== null && ticker.lastClose > 0
       ? ticker.lastClose
-      : instRanking?.close || majorHolderRanking?.close;
+      : instRanking?.close || majorHolderRanking?.close || chipCleanliness?.close;
   const hasChange =
     (ticker?.lastChange !== undefined &&
       ticker?.lastChange !== null &&
       ticker?.lastChangePct !== undefined &&
       ticker?.lastChangePct !== null) ||
-    (majorHolderRanking !== undefined && majorHolderRanking.close > 0);
+    (majorHolderRanking !== undefined && majorHolderRanking.close > 0) ||
+    (chipCleanliness !== undefined && chipCleanliness.close > 0);
   const lastChange =
     ticker?.lastChange !== undefined && ticker?.lastChange !== null
       ? ticker.lastChange
-      : majorHolderRanking?.change || 0;
+      : majorHolderRanking?.change ?? chipCleanliness?.change ?? 0;
   const lastChangePct =
     ticker?.lastChangePct !== undefined && ticker?.lastChangePct !== null
       ? ticker.lastChangePct
-      : majorHolderRanking?.changePct || 0;
+      : majorHolderRanking?.changePct ?? chipCleanliness?.changePct ?? 0;
   const isUp = hasChange && lastChange > 0;
   const isDown = hasChange && lastChange < 0;
 
@@ -200,6 +210,91 @@ export const StockRow: React.FC<StockRowProps> = ({
               >
                 ({majorHolderRanking.holdersDiff400 > 0 ? '+' : ''}
                 {majorHolderRanking.holdersDiff400} 人)
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 籌碼潔淨度 0~100 評分與核心指標 */}
+      {chipCleanliness && (
+        <div className="order-last sm:order-none w-full sm:w-auto flex flex-col items-start sm:items-end gap-1 text-xs pt-1 sm:pt-0 border-t sm:border-t-0 border-gray-100 dark:border-gray-700/60">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={cn(
+                'px-2 py-0.5 rounded-md font-bold border',
+                chipCleanliness.status === 'ultra_clean' &&
+                  'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60',
+                chipCleanliness.status === 'clean' &&
+                  'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800/60',
+                chipCleanliness.status === 'neutral' &&
+                  'bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-900/50 dark:text-gray-300 dark:border-gray-700',
+                chipCleanliness.status === 'messy' &&
+                  'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60',
+                chipCleanliness.status === 'dump_alert' &&
+                  'bg-red-50 text-red-600 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800/60'
+              )}
+            >
+              {chipCleanliness.score} 分 · {chipCleanliness.statusLabel}
+            </span>
+            {chipCleanliness.tags.slice(0, 2).map((tag) => (
+              <span
+                key={tag}
+                className="px-1.5 py-0.5 rounded text-[11px] bg-gray-100 text-gray-600 dark:bg-gray-700/70 dark:text-gray-300"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+            <span>
+              大戶 {chipCleanliness.latestRatio400.toFixed(1)}%
+              <strong
+                className={cn(
+                  'ml-0.5',
+                  chipCleanliness.diff400 > 0
+                    ? 'text-red-500'
+                    : chipCleanliness.diff400 < 0
+                    ? 'text-emerald-500'
+                    : ''
+                )}
+              >
+                ({chipCleanliness.diff400 >= 0 ? '+' : ''}
+                {chipCleanliness.diff400.toFixed(1)}%)
+              </strong>
+            </span>
+            <span>
+              股東
+              <strong
+                className={cn(
+                  'ml-0.5',
+                  chipCleanliness.holdersChangePct < 0
+                    ? 'text-red-500'
+                    : chipCleanliness.holdersChangePct > 0
+                    ? 'text-emerald-500'
+                    : ''
+                )}
+              >
+                {chipCleanliness.holdersChangePct >= 0 ? '+' : ''}
+                {chipCleanliness.holdersChangePct.toFixed(1)}%
+              </strong>
+            </span>
+            {chipCleanliness.hasMarginData && (
+              <span>
+                融資 {chipCleanliness.marginUsagePct.toFixed(0)}%
+                <strong
+                  className={cn(
+                    'ml-0.5',
+                    chipCleanliness.marginDiff5d < 0
+                      ? 'text-red-500'
+                      : chipCleanliness.marginDiff5d > 0
+                      ? 'text-emerald-500'
+                      : ''
+                  )}
+                >
+                  ({chipCleanliness.marginDiff5d >= 0 ? '+' : ''}
+                  {chipCleanliness.marginDiff5d.toLocaleString()}張)
+                </strong>
               </span>
             )}
           </div>

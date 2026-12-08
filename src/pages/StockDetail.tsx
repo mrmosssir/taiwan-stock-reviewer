@@ -6,6 +6,7 @@ import {
   fetchMarginTrading,
   fetchFinancialStatements,
   fetchDividends,
+  fetchStockChipCleanliness,
   adjustCandles,
 } from '../api';
 import type { 
@@ -14,11 +15,12 @@ import type {
   InstitutionalData,
   MarginData,
   ComprehensiveFinancials,
-  DividendData
+  DividendData,
+  SingleStockChipCleanlinessResponse,
 } from '../api';
 import { KLineChart } from '../components/KLineChart';
 import { MarginChart } from '../components/MarginChart';
-import { ArrowLeft, Users, CreditCard, PieChart, TrendingUp, BarChart3, Wallet, Star, Sparkles, ChevronDown, ChevronUp, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Users, CreditCard, PieChart, TrendingUp, BarChart3, Wallet, Star, Sparkles, ChevronDown, ChevronUp, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { calculateSignalsWithExitHint } from '../utils/signals';
 import { aggregateCandles, aggregateInstitutional } from '../utils/resample';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -279,6 +281,7 @@ export const StockDetail: React.FC = () => {
   const [dividends, setDividends] = useState<DividendData[]>([]);
   const [institutional, setInstitutional] = useState<InstitutionalData[]>([]);
   const [margin, setMargin] = useState<MarginData[]>([]);
+  const [chipCleanliness, setChipCleanliness] = useState<SingleStockChipCleanlinessResponse | null>(null);
   const [financials, setFinancials] = useState<ComprehensiveFinancials>({
     revenue: [], grossMargin: [], operatingMargin: [], netIncome: [], eps: [], debtRatio: [], roe: [], ocf: []
   });
@@ -414,12 +417,13 @@ export const StockDetail: React.FC = () => {
       if (!symbol) return;
       setLoading(true);
       try {
-        const [tickerData, historyData, marginData, finData, divs] = await Promise.all([
+        const [tickerData, historyData, marginData, finData, divs, chipData] = await Promise.all([
           fetchTicker(symbol),
           fetchStockHistoryFull(symbol),
           fetchMarginTrading(symbol, 360),
           fetchFinancialStatements(symbol),
-          fetchDividends(symbol, 3600)
+          fetchDividends(symbol, 3600),
+          fetchStockChipCleanliness(symbol),
         ]);
 
         if (cancelled) return;
@@ -428,6 +432,7 @@ export const StockDetail: React.FC = () => {
         setDividends(divs);
         setInstitutional(historyData.institutional);
         setMargin(marginData);
+        setChipCleanliness(chipData);
         setFinancials(finData as ComprehensiveFinancials);
       } catch (error) {
         if (!cancelled) {
@@ -699,6 +704,137 @@ export const StockDetail: React.FC = () => {
                   <ChevronDown size={14} />
                 </button>
               )}
+            </div>
+          );
+        })()}
+
+        {/* 籌碼潔淨度 0~100 評分卡 */}
+        {chipCleanliness?.item && (() => {
+          const c = chipCleanliness.item;
+          const badgeClass =
+            c.status === 'ultra_clean'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60'
+              : c.status === 'clean'
+              ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800/60'
+              : c.status === 'neutral'
+              ? 'bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-900/50 dark:text-gray-300 dark:border-gray-700'
+              : c.status === 'messy'
+              ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60'
+              : 'bg-red-50 text-red-600 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800/60';
+          const scoreColor =
+            c.score >= 70
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : c.score >= 45
+              ? 'text-gray-800 dark:text-gray-100'
+              : 'text-red-600 dark:text-red-400';
+
+          const pillars = [
+            {
+              label: '大戶集中與動向',
+              score: c.breakdown.majorScore,
+              max: 35,
+              detail: `400張大戶 ${c.latestRatio400.toFixed(1)}% (${c.diff400 >= 0 ? '+' : ''}${c.diff400.toFixed(2)}%)`,
+              barColor: 'bg-violet-500',
+            },
+            {
+              label: '散戶清洗程度',
+              score: c.breakdown.retailScore,
+              max: 25,
+              detail: `股東 ${c.latestTotalHolders.toLocaleString()} 人 (${c.holdersChangePct >= 0 ? '+' : ''}${c.holdersChangePct.toFixed(1)}%)`,
+              barColor: 'bg-sky-500',
+            },
+            {
+              label: '融資乾淨度',
+              score: c.breakdown.marginScore,
+              max: 25,
+              detail: c.hasMarginData
+                ? `使用率 ${c.marginUsagePct.toFixed(1)}% · 近5日 ${c.marginDiff5d >= 0 ? '+' : ''}${c.marginDiff5d.toLocaleString()}張`
+                : '無信用交易資料（中性分）',
+              barColor: 'bg-amber-500',
+            },
+            {
+              label: '法人同步度',
+              score: c.breakdown.instScore,
+              max: 15,
+              detail: `近6日外投 ${c.instNet6dLots >= 0 ? '+' : ''}${c.instNet6dLots.toLocaleString()}張 (${c.instRatio6d >= 0 ? '+' : ''}${c.instRatio6d.toFixed(2)}%)`,
+              barColor: 'bg-rose-500',
+            },
+          ];
+
+          return (
+            <div className="bg-white dark:bg-gray-800 p-4 sm:p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 mb-6 sm:mb-8">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div className="flex items-center gap-2 border-l-4 border-emerald-500 pl-3">
+                  <ShieldCheck size={20} className="text-emerald-500 shrink-0" />
+                  <div>
+                    <h3 className="font-bold text-gray-800 dark:text-gray-100 leading-tight">
+                      籌碼潔淨度評分
+                    </h3>
+                    <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5">
+                      集保 {chipCleanliness.tdccPrevDate} → {chipCleanliness.tdccDate}
+                      {chipCleanliness.marginDate ? ` ｜ 融資 ${chipCleanliness.marginDate}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-baseline gap-1">
+                    <span className={`text-2xl sm:text-3xl font-extrabold tabular-nums ${scoreColor}`}>
+                      {c.score}
+                    </span>
+                    <span className="text-xs text-gray-400">/ 100</span>
+                  </div>
+                  <span className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${badgeClass}`}>
+                    {c.statusLabel}
+                  </span>
+                  {c.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-gray-100 text-gray-600 dark:bg-gray-700/70 dark:text-gray-300"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {c.breakdown.dumpPenalty > 0 && (
+                <div className="mb-4 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
+                  <ShieldAlert size={15} className="shrink-0" />
+                  <span>
+                    偵測到「拉高偷烙跑」結構：近 5 日股價 {c.priceChange5dPct >= 0 ? '+' : ''}
+                    {c.priceChange5dPct.toFixed(1)}%，但 400 張大戶減碼 {c.diff400.toFixed(2)}% 且散戶／融資同步增加（已扣 {c.breakdown.dumpPenalty} 分）。
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {pillars.map((p) => {
+                  const pct = Math.max(0, Math.min(100, (p.score / p.max) * 100));
+                  return (
+                    <div
+                      key={p.label}
+                      className="p-3 rounded-xl bg-gray-50/80 dark:bg-gray-900/40 border border-gray-100 dark:border-gray-700/60"
+                    >
+                      <div className="flex items-center justify-between text-xs mb-1.5">
+                        <span className="font-semibold text-gray-700 dark:text-gray-200">{p.label}</span>
+                        <span className="font-bold tabular-nums text-gray-900 dark:text-white">
+                          {p.score.toFixed(1)} <span className="text-[11px] font-normal text-gray-400">/ {p.max}</span>
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden mb-1.5">
+                        <div
+                          className={`h-full rounded-full ${p.barColor} transition-all`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate" title={p.detail}>
+                        {p.detail}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           );
         })()}

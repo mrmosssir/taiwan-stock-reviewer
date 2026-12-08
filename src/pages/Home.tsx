@@ -21,6 +21,7 @@ import {
   AlertCircle,
   TrendingUp,
   TrendingDown,
+  ShieldCheck,
 } from 'lucide-react';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useWatchlist } from '../context/WatchlistContext';
@@ -29,6 +30,7 @@ import {
   fetchLatestPicks,
   fetchInstRankings,
   fetchMajorHolderRankings,
+  fetchChipCleanlinessRankings,
   fetchTickers,
 } from '../api';
 import type {
@@ -37,6 +39,8 @@ import type {
   InstCostRankingItem,
   MajorHolderRankingsResponse,
   MajorHolderRankingItem,
+  ChipCleanlinessRankingsResponse,
+  ChipCleanlinessItem,
 } from '../api';
 import clsx from 'clsx';
 
@@ -95,6 +99,19 @@ export const Home = () => {
   const [isLoadingMajorHolders, setIsLoadingMajorHolders] = useState(false);
   const fetchedMajorHoldersRef = useRef(false);
 
+  const [chipCleanlinessRankings, setChipCleanlinessRankings] =
+    useState<ChipCleanlinessRankingsResponse>({
+      tdccDate: '',
+      tdccPrevDate: '',
+      marginDate: '',
+      marginPrevDate: '',
+      cleanTop: [],
+      alertTop: [],
+    });
+  const [chipCleanlinessMode, setChipCleanlinessMode] = useState<'clean' | 'alert'>('clean');
+  const [isLoadingChipCleanliness, setIsLoadingChipCleanliness] = useState(false);
+  const fetchedChipCleanlinessRef = useRef(false);
+
   const [tickersMap, setTickersMap] = useState<Record<string, StockTicker>>({});
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -104,9 +121,18 @@ export const Home = () => {
       fetchedRef.current = false;
       fetchedInstRef.current = false;
       fetchedMajorHoldersRef.current = false;
+      fetchedChipCleanlinessRef.current = false;
       setDailyPicks([]);
       setInstRankings({ date: '', top1d: [], top6d: [], top12d: [] });
       setMajorHolderRankings({ latestDate: '', prevDate: '', count: 0, data: [] });
+      setChipCleanlinessRankings({
+        tdccDate: '',
+        tdccPrevDate: '',
+        marginDate: '',
+        marginPrevDate: '',
+        cleanTop: [],
+        alertTop: [],
+      });
       setTickersMap({});
     }
   }, [isAuthenticated]);
@@ -150,6 +176,19 @@ export const Home = () => {
     }
   }, [isAuthenticated, activeFolderId]);
 
+  // 當切換到籌碼潔淨度排行時，去抓 API（需已登入）
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    if (activeFolderId === 'chip_cleanliness' && !fetchedChipCleanlinessRef.current) {
+      fetchedChipCleanlinessRef.current = true;
+      setIsLoadingChipCleanliness(true);
+      fetchChipCleanlinessRankings(15).then(res => {
+        setChipCleanlinessRankings(res);
+        setIsLoadingChipCleanliness(false);
+      });
+    }
+  }, [isAuthenticated, activeFolderId]);
+
   const handleCreateFolder = () => {
     const name = window.prompt('請輸入新資料夾名稱：');
     if (name && name.trim()) {
@@ -173,6 +212,7 @@ export const Home = () => {
   const isDailyPicks = activeFolderId === 'daily_picks';
   const isInstRankings = activeFolderId === 'inst_rankings';
   const isMajorHolderRankings = activeFolderId === 'major_holder_rankings';
+  const isChipCleanliness = activeFolderId === 'chip_cleanliness';
   const currentFolder = folders.find(f => f.id === activeFolderId);
 
   const activeInstList: InstCostRankingItem[] =
@@ -192,6 +232,16 @@ export const Home = () => {
     majorHolderMap[item.symbol] = item;
   }
 
+  const activeChipList: ChipCleanlinessItem[] =
+    chipCleanlinessMode === 'clean'
+      ? chipCleanlinessRankings.cleanTop
+      : chipCleanlinessRankings.alertTop;
+
+  const chipCleanlinessMap: Record<string, ChipCleanlinessItem> = {};
+  for (const item of activeChipList) {
+    chipCleanlinessMap[item.symbol] = item;
+  }
+
   // 決定要渲染的股票列表
   const currentStocks = isDailyPicks
     ? dailyPicks
@@ -199,6 +249,8 @@ export const Home = () => {
     ? activeInstList.map(i => i.symbol)
     : isMajorHolderRankings
     ? majorHolderRankings.data.map(i => i.symbol)
+    : isChipCleanliness
+    ? activeChipList.map(i => i.symbol)
     : (currentFolder?.stocks || []);
 
   const loadBatchData = async (symbols: string[]) => {
@@ -471,6 +523,19 @@ export const Home = () => {
             400張大戶增持 (Top 15)
           </button>
 
+          <button
+            onClick={() => setActiveFolderId('chip_cleanliness')}
+            className={clsx(
+              "flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-colors",
+              isChipCleanliness
+                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50"
+                : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700"
+            )}
+          >
+            <ShieldCheck size={16} />
+            籌碼潔淨度 (Top 15)
+          </button>
+
           <div className="w-px h-6 bg-gray-300 dark:bg-gray-700 mx-1 shrink-0"></div>
           
           {folders.map(folder => {
@@ -605,6 +670,73 @@ export const Home = () => {
                 <RefreshCw size={16} className={isLoadingMajorHolders || isRefreshing ? 'animate-spin' : ''} />
               </button>
             </div>
+          ) : isChipCleanliness ? (
+            <div className="p-3.5 sm:p-5 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-gray-900 dark:text-white text-sm">
+                    {chipCleanlinessMode === 'clean'
+                      ? '🛡️ 全市場「籌碼潔淨度」0~100 評分 Top 15'
+                      : '🚨 全市場「大戶偷烙跑 / 籌碼凌亂」警訊 Top 15'}
+                  </span>
+                  {chipCleanlinessRankings.tdccDate && (
+                    <span className="text-xs text-gray-400 dark:text-gray-500">
+                      (集保：{chipCleanlinessRankings.tdccPrevDate} → {chipCleanlinessRankings.tdccDate}
+                      {chipCleanlinessRankings.marginDate
+                        ? `｜融資：${chipCleanlinessRankings.marginDate}`
+                        : ''}
+                      )
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  綜合 400 張大戶集中與動向 (35分)、總股東人數清洗 (25分)、融資使用率與 5 日增減 (25分)、外投 6 日買賣超 (15分) 評分（已排除日均量 &lt; 200 張個股）
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+                <div className="flex items-center gap-1 bg-gray-200/70 dark:bg-gray-700 p-1 rounded-lg text-xs font-semibold flex-1 sm:flex-none">
+                  <button
+                    onClick={() => setChipCleanlinessMode('clean')}
+                    className={clsx(
+                      'flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-md transition-all whitespace-nowrap',
+                      chipCleanlinessMode === 'clean'
+                        ? 'bg-white dark:bg-gray-600 text-emerald-600 dark:text-emerald-300 shadow-xs'
+                        : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                    )}
+                  >
+                    最乾淨 Top 15
+                  </button>
+                  <button
+                    onClick={() => setChipCleanlinessMode('alert')}
+                    className={clsx(
+                      'flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-md transition-all whitespace-nowrap',
+                      chipCleanlinessMode === 'alert'
+                        ? 'bg-white dark:bg-gray-600 text-red-600 dark:text-red-400 shadow-xs'
+                        : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                    )}
+                  >
+                    大戶烙跑 / 凌亂
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setIsLoadingChipCleanliness(true);
+                    fetchChipCleanlinessRankings(15).then(res => {
+                      setChipCleanlinessRankings(res);
+                      setIsLoadingChipCleanliness(false);
+                    });
+                    loadBatchData(currentStocks);
+                  }}
+                  className="p-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors shadow-xs text-gray-600 dark:text-gray-300 disabled:opacity-50 shrink-0"
+                  title="重新整理籌碼潔淨度排行"
+                  disabled={isLoadingChipCleanliness || isRefreshing}
+                >
+                  <RefreshCw size={16} className={isLoadingChipCleanliness || isRefreshing ? 'animate-spin' : ''} />
+                </button>
+              </div>
+            </div>
           ) : (
             <div className="p-3.5 sm:p-6 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex gap-2.5 sm:gap-4 items-center">
               <div className="flex-1 min-w-0">
@@ -625,7 +757,8 @@ export const Home = () => {
           <div className="flex flex-col">
             {(isLoadingPicks && isDailyPicks) ||
             (isLoadingInst && isInstRankings) ||
-            (isLoadingMajorHolders && isMajorHolderRankings) ? (
+            (isLoadingMajorHolders && isMajorHolderRankings) ||
+            (isLoadingChipCleanliness && isChipCleanliness) ? (
               <div className="p-12 text-center text-gray-400 dark:text-gray-500">
                 <span className="inline-block w-8 h-8 border-4 border-gray-200 border-t-blue-500 rounded-full animate-spin mb-4"></span>
                 <p>
@@ -633,26 +766,34 @@ export const Home = () => {
                     ? '計算全市場外投成本佔市值 Top 10 中...'
                     : isMajorHolderRankings
                     ? '載入集保 400 張大戶週增持 Top 15 中...'
+                    : isChipCleanliness
+                    ? '計算全市場籌碼潔淨度 0~100 評分中...'
                     : '載入推薦名單中...'}
                 </p>
               </div>
             ) : currentStocks.length > 0 ? (
               currentStocks.map((symbol, idx) => (
                 <StockRow
-                  key={`${activeFolderId}-${instPeriod}-${symbol}`}
+                  key={`${activeFolderId}-${instPeriod}-${chipCleanlinessMode}-${symbol}`}
                   symbol={symbol}
                   ticker={tickersMap[symbol]}
-                  loading={!tickersMap[symbol] && !instRankingMap[symbol] && !majorHolderMap[symbol]}
+                  loading={
+                    !tickersMap[symbol] &&
+                    !instRankingMap[symbol] &&
+                    !majorHolderMap[symbol] &&
+                    !chipCleanlinessMap[symbol]
+                  }
                   onRemove={
-                    isDailyPicks || isInstRankings || isMajorHolderRankings
+                    isDailyPicks || isInstRankings || isMajorHolderRankings || isChipCleanliness
                       ? undefined
                       : (s) => removeStockFromFolder(activeFolderId, s)
                   }
-                  readOnly={isDailyPicks || isInstRankings || isMajorHolderRankings}
-                  rank={isInstRankings || isMajorHolderRankings ? idx + 1 : undefined}
+                  readOnly={isDailyPicks || isInstRankings || isMajorHolderRankings || isChipCleanliness}
+                  rank={isInstRankings || isMajorHolderRankings || isChipCleanliness ? idx + 1 : undefined}
                   instRanking={isInstRankings ? instRankingMap[symbol] : undefined}
                   activeInstPeriod={isInstRankings ? instPeriod : undefined}
                   majorHolderRanking={isMajorHolderRankings ? majorHolderMap[symbol] : undefined}
+                  chipCleanliness={isChipCleanliness ? chipCleanlinessMap[symbol] : undefined}
                 />
               ))
             ) : (
@@ -667,6 +808,8 @@ export const Home = () => {
                     ? majorHolderRankings.latestDate
                       ? `目前已記錄 ${majorHolderRankings.latestDate} 集保資料，需累積至少兩週才可計算週增減排行`
                       : "目前尚無集保 400 張大戶資料"
+                    : isChipCleanliness
+                    ? "目前尚無足夠的集保與融資資料可計算籌碼潔淨度排行"
                     : "目前還沒有自選股，請從上方搜尋並加入。"}
                 </p>
               </div>
