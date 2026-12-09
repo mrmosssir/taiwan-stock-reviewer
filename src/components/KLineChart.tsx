@@ -500,7 +500,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     isUpdatingSeriesRef.current = true;
 
     try {
-      // 1. 更新主圖 K 線與訊號標記 (Pane 0)
+      // 1. 更新主圖 K 線 Series (Pane 0)
       candlestickSeries.setData(
         data.map((d) => ({
           time: d.date as Time,
@@ -510,10 +510,6 @@ export const KLineChart: React.FC<KLineChartProps> = ({
           close: d.close,
         }))
       );
-
-      if (markersPluginRef.current) {
-        markersPluginRef.current.setMarkers(markers && markers.length > 0 ? markers : []);
-      }
 
       const closePrices = data.map((d) => d.close);
 
@@ -841,6 +837,12 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         if (shiftedRange) {
           syncController?.setCurrentRange(shiftedRange, datasetKey);
         }
+      }
+
+      // 6. 必須在所有 Series (均線/布林/外投成本/副圖) 都完成 setData、共用 timeScale 索引重算後再設定 Markers，
+      //    否則從日K (2500根) 切月K (132根) 時，markers 會誤索引到舊的日K時間軸位置而消失！
+      if (markersPluginRef.current) {
+        markersPluginRef.current.setMarkers(markers && markers.length > 0 ? markers : []);
       }
     } catch (e) {
       console.error('Error updating series:', e);
