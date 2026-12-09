@@ -6,6 +6,7 @@ import type {
   InstCostRankingItem,
   MajorHolderRankingItem,
   ChipCleanlinessItem,
+  MonthlyMacdPickItem,
 } from '../api';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -26,6 +27,7 @@ interface StockRowProps {
   activeInstPeriod?: '1d' | '6d' | '12d';
   majorHolderRanking?: MajorHolderRankingItem;
   chipCleanliness?: ChipCleanlinessItem;
+  monthlyMacdPick?: MonthlyMacdPickItem;
 }
 
 export const StockRow: React.FC<StockRowProps> = ({
@@ -40,8 +42,9 @@ export const StockRow: React.FC<StockRowProps> = ({
   activeInstPeriod = '1d',
   majorHolderRanking,
   chipCleanliness,
+  monthlyMacdPick,
 }) => {
-  if (loading && !ticker && !instRanking && !majorHolderRanking && !chipCleanliness) {
+  if (loading && !ticker && !instRanking && !majorHolderRanking && !chipCleanliness && !monthlyMacdPick) {
     return (
       <div className="animate-pulse flex items-center justify-between p-4 bg-white dark:bg-gray-800 border-b border-gray-100 dark:border-gray-700">
         <div className="flex gap-4">
@@ -67,33 +70,46 @@ export const StockRow: React.FC<StockRowProps> = ({
   }
 
   const displayName =
-    ticker?.name || instRanking?.name || majorHolderRanking?.name || chipCleanliness?.name || '';
+    ticker?.name ||
+    instRanking?.name ||
+    majorHolderRanking?.name ||
+    chipCleanliness?.name ||
+    monthlyMacdPick?.name ||
+    '';
   const displaySub =
     ticker?.exchange ||
     ticker?.market ||
     instRanking?.industry ||
     majorHolderRanking?.industry ||
     chipCleanliness?.industry ||
+    monthlyMacdPick?.industry ||
     '';
   const displayPrice =
     ticker?.lastClose !== undefined && ticker?.lastClose !== null && ticker.lastClose > 0
       ? ticker.lastClose
-      : instRanking?.close || majorHolderRanking?.close || chipCleanliness?.close;
+      : instRanking?.close ||
+        majorHolderRanking?.close ||
+        chipCleanliness?.close ||
+        monthlyMacdPick?.close;
   const hasChange =
     (ticker?.lastChange !== undefined &&
       ticker?.lastChange !== null &&
       ticker?.lastChangePct !== undefined &&
       ticker?.lastChangePct !== null) ||
     (majorHolderRanking !== undefined && majorHolderRanking.close > 0) ||
-    (chipCleanliness !== undefined && chipCleanliness.close > 0);
+    (chipCleanliness !== undefined && chipCleanliness.close > 0) ||
+    (monthlyMacdPick !== undefined && monthlyMacdPick.close > 0);
   const lastChange =
     ticker?.lastChange !== undefined && ticker?.lastChange !== null
       ? ticker.lastChange
-      : majorHolderRanking?.change ?? chipCleanliness?.change ?? 0;
+      : majorHolderRanking?.change ?? chipCleanliness?.change ?? monthlyMacdPick?.change ?? 0;
   const lastChangePct =
     ticker?.lastChangePct !== undefined && ticker?.lastChangePct !== null
       ? ticker.lastChangePct
-      : majorHolderRanking?.changePct ?? chipCleanliness?.changePct ?? 0;
+      : majorHolderRanking?.changePct ??
+        chipCleanliness?.changePct ??
+        monthlyMacdPick?.changePct ??
+        0;
   const isUp = hasChange && lastChange > 0;
   const isDown = hasChange && lastChange < 0;
 
@@ -297,6 +313,32 @@ export const StockRow: React.FC<StockRowProps> = ({
                 </strong>
               </span>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* 月 K MACD 第一根小紅柱選股明細 */}
+      {monthlyMacdPick && (
+        <div className="order-last sm:order-none w-full sm:w-auto flex flex-col items-start sm:items-end gap-1 text-xs pt-1 sm:pt-0 border-t sm:border-t-0 border-gray-100 dark:border-gray-700/60">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded-md font-bold border bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60">
+              連綠 {monthlyMacdPick.prevGreenMonths} 月翻紅
+            </span>
+            <span className="px-2 py-0.5 rounded-md font-medium border bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-900/50 dark:text-gray-300 dark:border-gray-700">
+              本月 {monthlyMacdPick.monthGainPct >= 0 ? '+' : ''}
+              {monthlyMacdPick.monthGainPct.toFixed(1)}%
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+            <span>
+              防守低點 <strong className="text-gray-700 dark:text-gray-200">{monthlyMacdPick.entryLow.toFixed(2)}</strong>
+            </span>
+            <span>
+              5月線 <strong className="text-gray-700 dark:text-gray-200">{monthlyMacdPick.ma5.toFixed(2)}</strong>
+            </span>
+            <span>
+              日均量 <strong className="text-gray-700 dark:text-gray-200">{monthlyMacdPick.avgDailyLots.toLocaleString()}</strong> 張
+            </span>
           </div>
         </div>
       )}

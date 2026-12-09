@@ -22,6 +22,7 @@ import {
   TrendingUp,
   TrendingDown,
   ShieldCheck,
+  CalendarCheck,
 } from 'lucide-react';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useWatchlist } from '../context/WatchlistContext';
@@ -31,6 +32,7 @@ import {
   fetchInstRankings,
   fetchMajorHolderRankings,
   fetchChipCleanlinessRankings,
+  fetchMonthlyMacdPicks,
   fetchTickers,
 } from '../api';
 import type {
@@ -41,6 +43,8 @@ import type {
   MajorHolderRankingItem,
   ChipCleanlinessRankingsResponse,
   ChipCleanlinessItem,
+  MonthlyMacdPicksResponse,
+  MonthlyMacdPickItem,
 } from '../api';
 import clsx from 'clsx';
 
@@ -112,6 +116,15 @@ export const Home = () => {
   const [isLoadingChipCleanliness, setIsLoadingChipCleanliness] = useState(false);
   const fetchedChipCleanlinessRef = useRef(false);
 
+  const [monthlyMacdPicks, setMonthlyMacdPicks] = useState<MonthlyMacdPicksResponse>({
+    scanMonth: '',
+    scanDate: '',
+    count: 0,
+    data: [],
+  });
+  const [isLoadingMonthlyMacd, setIsLoadingMonthlyMacd] = useState(false);
+  const fetchedMonthlyMacdRef = useRef(false);
+
   const [tickersMap, setTickersMap] = useState<Record<string, StockTicker>>({});
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -122,6 +135,7 @@ export const Home = () => {
       fetchedInstRef.current = false;
       fetchedMajorHoldersRef.current = false;
       fetchedChipCleanlinessRef.current = false;
+      fetchedMonthlyMacdRef.current = false;
       setDailyPicks([]);
       setInstRankings({ date: '', top1d: [], top6d: [], top12d: [] });
       setMajorHolderRankings({ latestDate: '', prevDate: '', count: 0, data: [] });
@@ -133,6 +147,7 @@ export const Home = () => {
         cleanTop: [],
         alertTop: [],
       });
+      setMonthlyMacdPicks({ scanMonth: '', scanDate: '', count: 0, data: [] });
       setTickersMap({});
     }
   }, [isAuthenticated]);
@@ -189,6 +204,19 @@ export const Home = () => {
     }
   }, [isAuthenticated, activeFolderId]);
 
+  // 當切換到月 K MACD 翻紅選股時，去抓 API（需已登入）
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    if (activeFolderId === 'monthly_macd_picks' && !fetchedMonthlyMacdRef.current) {
+      fetchedMonthlyMacdRef.current = true;
+      setIsLoadingMonthlyMacd(true);
+      fetchMonthlyMacdPicks().then(res => {
+        setMonthlyMacdPicks(res);
+        setIsLoadingMonthlyMacd(false);
+      });
+    }
+  }, [isAuthenticated, activeFolderId]);
+
   const handleCreateFolder = () => {
     const name = window.prompt('請輸入新資料夾名稱：');
     if (name && name.trim()) {
@@ -213,6 +241,7 @@ export const Home = () => {
   const isInstRankings = activeFolderId === 'inst_rankings';
   const isMajorHolderRankings = activeFolderId === 'major_holder_rankings';
   const isChipCleanliness = activeFolderId === 'chip_cleanliness';
+  const isMonthlyMacdPicks = activeFolderId === 'monthly_macd_picks';
   const currentFolder = folders.find(f => f.id === activeFolderId);
 
   const activeInstList: InstCostRankingItem[] =
@@ -242,6 +271,11 @@ export const Home = () => {
     chipCleanlinessMap[item.symbol] = item;
   }
 
+  const monthlyMacdMap: Record<string, MonthlyMacdPickItem> = {};
+  for (const item of monthlyMacdPicks.data) {
+    monthlyMacdMap[item.symbol] = item;
+  }
+
   // 決定要渲染的股票列表
   const currentStocks = isDailyPicks
     ? dailyPicks
@@ -251,6 +285,8 @@ export const Home = () => {
     ? majorHolderRankings.data.map(i => i.symbol)
     : isChipCleanliness
     ? activeChipList.map(i => i.symbol)
+    : isMonthlyMacdPicks
+    ? monthlyMacdPicks.data.map(i => i.symbol)
     : (currentFolder?.stocks || []);
 
   const loadBatchData = async (symbols: string[]) => {
@@ -536,6 +572,19 @@ export const Home = () => {
             籌碼潔淨度 (Top 20)
           </button>
 
+          <button
+            onClick={() => setActiveFolderId('monthly_macd_picks')}
+            className={clsx(
+              "flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-colors",
+              isMonthlyMacdPicks
+                ? "bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300 border border-pink-200 dark:border-pink-800/50"
+                : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700"
+            )}
+          >
+            <CalendarCheck size={16} />
+            月K翻紅 (MACD)
+          </button>
+
           <div className="w-px h-6 bg-gray-300 dark:bg-gray-700 mx-1 shrink-0"></div>
           
           {folders.map(folder => {
@@ -737,6 +786,40 @@ export const Home = () => {
                 </button>
               </div>
             </div>
+          ) : isMonthlyMacdPicks ? (
+            <div className="p-3.5 sm:p-5 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-gray-900 dark:text-white text-sm">
+                    📅 月 K MACD 第一根小紅柱選股（共 {monthlyMacdPicks.count} 檔）
+                  </span>
+                  {monthlyMacdPicks.scanMonth && (
+                    <span className="text-xs text-gray-400 dark:text-gray-500">
+                      (掃描月份：{monthlyMacdPicks.scanMonth}｜更新日：{monthlyMacdPicks.scanDate})
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  每月最後一個仍有交易日的週日 00:00 自動掃描：連綠 ≥ 3 月後第一根小紅柱（當月漲幅 0~15%、未過熱、日均量 ≥ 200 張）；出場策略採「50% 月收盤破 5 月線 ＋ 50% 等月紅柱翻綠」
+                </p>
+              </div>
+
+              <button
+                onClick={() => {
+                  setIsLoadingMonthlyMacd(true);
+                  fetchMonthlyMacdPicks().then(res => {
+                    setMonthlyMacdPicks(res);
+                    setIsLoadingMonthlyMacd(false);
+                  });
+                  loadBatchData(currentStocks);
+                }}
+                className="p-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors shadow-xs text-gray-600 dark:text-gray-300 disabled:opacity-50 shrink-0"
+                title="重新整理月K翻紅清單"
+                disabled={isLoadingMonthlyMacd || isRefreshing}
+              >
+                <RefreshCw size={16} className={isLoadingMonthlyMacd || isRefreshing ? 'animate-spin' : ''} />
+              </button>
+            </div>
           ) : (
             <div className="p-3.5 sm:p-6 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex gap-2.5 sm:gap-4 items-center">
               <div className="flex-1 min-w-0">
@@ -758,7 +841,8 @@ export const Home = () => {
             {(isLoadingPicks && isDailyPicks) ||
             (isLoadingInst && isInstRankings) ||
             (isLoadingMajorHolders && isMajorHolderRankings) ||
-            (isLoadingChipCleanliness && isChipCleanliness) ? (
+            (isLoadingChipCleanliness && isChipCleanliness) ||
+            (isLoadingMonthlyMacd && isMonthlyMacdPicks) ? (
               <div className="p-12 text-center text-gray-400 dark:text-gray-500">
                 <span className="inline-block w-8 h-8 border-4 border-gray-200 border-t-blue-500 rounded-full animate-spin mb-4"></span>
                 <p>
@@ -768,6 +852,8 @@ export const Home = () => {
                     ? '載入集保 400 張大戶週增持 Top 20 中...'
                     : isChipCleanliness
                     ? '計算全市場籌碼潔淨度 0~100 評分中...'
+                    : isMonthlyMacdPicks
+                    ? '載入月 K MACD 翻紅選股清單中...'
                     : '載入推薦名單中...'}
                 </p>
               </div>
@@ -781,19 +867,35 @@ export const Home = () => {
                     !tickersMap[symbol] &&
                     !instRankingMap[symbol] &&
                     !majorHolderMap[symbol] &&
-                    !chipCleanlinessMap[symbol]
+                    !chipCleanlinessMap[symbol] &&
+                    !monthlyMacdMap[symbol]
                   }
                   onRemove={
-                    isDailyPicks || isInstRankings || isMajorHolderRankings || isChipCleanliness
+                    isDailyPicks ||
+                    isInstRankings ||
+                    isMajorHolderRankings ||
+                    isChipCleanliness ||
+                    isMonthlyMacdPicks
                       ? undefined
                       : (s) => removeStockFromFolder(activeFolderId, s)
                   }
-                  readOnly={isDailyPicks || isInstRankings || isMajorHolderRankings || isChipCleanliness}
-                  rank={isInstRankings || isMajorHolderRankings || isChipCleanliness ? idx + 1 : undefined}
+                  readOnly={
+                    isDailyPicks ||
+                    isInstRankings ||
+                    isMajorHolderRankings ||
+                    isChipCleanliness ||
+                    isMonthlyMacdPicks
+                  }
+                  rank={
+                    isInstRankings || isMajorHolderRankings || isChipCleanliness
+                      ? idx + 1
+                      : undefined
+                  }
                   instRanking={isInstRankings ? instRankingMap[symbol] : undefined}
                   activeInstPeriod={isInstRankings ? instPeriod : undefined}
                   majorHolderRanking={isMajorHolderRankings ? majorHolderMap[symbol] : undefined}
                   chipCleanliness={isChipCleanliness ? chipCleanlinessMap[symbol] : undefined}
+                  monthlyMacdPick={isMonthlyMacdPicks ? monthlyMacdMap[symbol] : undefined}
                 />
               ))
             ) : (
@@ -810,6 +912,8 @@ export const Home = () => {
                       : "目前尚無集保 400 張大戶資料"
                     : isChipCleanliness
                     ? "目前尚無足夠的集保與融資資料可計算籌碼潔淨度排行"
+                    : isMonthlyMacdPicks
+                    ? "尚未執行月 K MACD 掃描，或本月目前無符合條件之個股"
                     : "目前還沒有自選股，請從上方搜尋並加入。"}
                 </p>
               </div>

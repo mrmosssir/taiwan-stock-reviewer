@@ -776,6 +776,52 @@ export const fetchStockChipCleanliness = async (
   }
 };
 
+export interface MonthlyMacdPickItem {
+  scanMonth: string;
+  scanDate: string;
+  symbol: string;
+  name: string;
+  industry: string;
+  type: string;
+  close: number;
+  change: number;
+  changePct: number;
+  lastDate: string;
+  monthGainPct: number;
+  prevGreenMonths: number;
+  hist: number;
+  entryLow: number;
+  ma5: number;
+  avgDailyLots: number;
+}
+
+export interface MonthlyMacdPicksResponse {
+  scanMonth: string;
+  scanDate: string;
+  count: number;
+  data: MonthlyMacdPickItem[];
+}
+
+export const fetchMonthlyMacdPicks = async (): Promise<MonthlyMacdPicksResponse> => {
+  try {
+    const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/monthly-macd-picks`;
+    const response = await workerFetch(url);
+    const result = await response.json();
+    if (result.success) {
+      return {
+        scanMonth: result.scanMonth || '',
+        scanDate: result.scanDate || '',
+        count: Number(result.count) || 0,
+        data: Array.isArray(result.data) ? result.data : [],
+      };
+    }
+    return { scanMonth: '', scanDate: '', count: 0, data: [] };
+  } catch (error) {
+    console.error('Error fetching monthly MACD picks:', error);
+    return { scanMonth: '', scanDate: '', count: 0, data: [] };
+  }
+};
+
 export const fetchInstRankings = async (rebuild = false): Promise<InstRankingsResponse> => {
   try {
     const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/inst-rankings${rebuild ? '?rebuild=1' : ''}`;

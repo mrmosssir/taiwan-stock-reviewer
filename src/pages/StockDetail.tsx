@@ -22,6 +22,7 @@ import { KLineChart } from '../components/KLineChart';
 import { MarginChart } from '../components/MarginChart';
 import { ArrowLeft, Users, CreditCard, PieChart, TrendingUp, BarChart3, Wallet, Star, Sparkles, ChevronDown, ChevronUp, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { calculateSignalsWithExitHint } from '../utils/signals';
+import { calculateMonthlyMacdSignals } from '../utils/monthlyMacdSignals';
 import { aggregateCandles, aggregateInstitutional } from '../utils/resample';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useWatchlist } from '../context/WatchlistContext';
@@ -397,9 +398,17 @@ export const StockDetail: React.FC = () => {
     };
   }, [institutional, instTab]);
 
-  // Calculate signals & next-period exit hint (完整歷史資料直接計算，日線套用台股 10% 跌停過濾)
-  const { markers, exitHint } = useMemo(() => {
-    return calculateSignalsWithExitHint(
+  // Calculate signals: 月 K 切換為專屬「月 MACD 第一根小紅柱 (策略 H)」訊號；日/週 K 維持原本策略
+  const { markers, exitHint, monthlyMacdState } = useMemo(() => {
+    if (timeframe === 'M') {
+      const mRes = calculateMonthlyMacdSignals(displayCandles);
+      return {
+        markers: mRes.markers,
+        exitHint: null,
+        monthlyMacdState: mRes.state,
+      };
+    }
+    const base = calculateSignalsWithExitHint(
       'trend_v1',
       displayCandles,
       displayInstitutional,
@@ -407,6 +416,11 @@ export const StockDetail: React.FC = () => {
       financials,
       timeframe === 'D'
     );
+    return {
+      markers: base.markers,
+      exitHint: base.exitHint,
+      monthlyMacdState: null,
+    };
   }, [displayCandles, displayInstitutional, ticker, financials, timeframe]);
 
   const initialVisibleBars = timeframe === 'M' ? 36 : timeframe === 'W' ? 60 : 120;
@@ -602,6 +616,49 @@ export const StockDetail: React.FC = () => {
                   <span className="tabular-nums">{cond.detail}</span>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* 月 K 專屬策略狀態卡（僅在月 K 模式下顯示） */}
+        {timeframe === 'M' && monthlyMacdState && (
+          <div className="mb-4 px-4 py-3 rounded-2xl border bg-pink-50/60 dark:bg-pink-950/20 border-pink-200/80 dark:border-pink-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded-md font-bold bg-pink-100 text-pink-700 dark:bg-pink-900/50 dark:text-pink-300">
+                月K MACD 策略
+              </span>
+              {monthlyMacdState.status === 'flat' ? (
+                <span className="text-gray-600 dark:text-gray-300">
+                  目前空手（進場：連綠 ≥ 3 月後第一根小紅柱；出場：50% 破 5 月線 ＋ 50% 等月紅柱翻綠）
+                </span>
+              ) : (
+                <span className="font-semibold text-gray-800 dark:text-gray-100">
+                  {monthlyMacdState.status === 'holding'
+                    ? `波段持倉中 (100%) · ${monthlyMacdState.entryDate?.slice(0, 7)} 進場`
+                    : `已減碼 50% · 剩餘 50% 等待月紅柱翻綠清倉`}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-600 dark:text-gray-300 tabular-nums">
+              {monthlyMacdState.entryLow !== undefined && (
+                <span>
+                  防守低點 <strong className="text-red-600 dark:text-red-400">{monthlyMacdState.entryLow.toFixed(2)}</strong>
+                </span>
+              )}
+              {monthlyMacdState.ma5 !== null && monthlyMacdState.ma5 !== undefined && (
+                <span>
+                  5月線 <strong className="text-amber-600 dark:text-amber-400">{monthlyMacdState.ma5.toFixed(2)}</strong>
+                </span>
+              )}
+              {monthlyMacdState.currentHist !== null && monthlyMacdState.currentHist !== undefined && (
+                <span>
+                  月MACD柱{' '}
+                  <strong className={monthlyMacdState.currentHist > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}>
+                    {monthlyMacdState.currentHist > 0 ? '+' : ''}
+                    {monthlyMacdState.currentHist.toFixed(2)}
+                  </strong>
+                </span>
+              )}
             </div>
           </div>
         )}
