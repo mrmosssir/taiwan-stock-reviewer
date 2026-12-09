@@ -629,7 +629,7 @@ export const StockDetail: React.FC = () => {
               </span>
               {monthlyMacdState.status === 'flat' ? (
                 <span className="text-gray-600 dark:text-gray-300">
-                  目前空手（進場：連綠 ≥ 3 月後第一根小紅柱；出場：50% 破 5 月線 ＋ 50% 等月紅柱翻綠）
+                  目前空手（進場：連綠 ≥ 3 月後第一根小紅柱 0~20%；出場：50% 紅柱縮 1 根 ＋ 50% 等月紅柱翻綠）
                 </span>
               ) : (
                 <span className="font-semibold text-gray-800 dark:text-gray-100">

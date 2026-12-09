@@ -58,10 +58,10 @@ function calcMACD(closes: number[]): (number | null)[] {
 }
 
 /**
- * 計算月 K 專屬策略訊號（策略 H）：
- * - 進場（月翻紅）：連綠 >= 3 月後第一根小小紅柱（當月漲幅 0% ~ +15%、柱體佔比 <= 1.5%）
+ * 計算月 K 專屬策略訊號（策略 G）：
+ * - 進場（月翻紅）：連綠 >= 3 月後第一根小小紅柱（當月漲幅 0% ~ +20%、柱體佔比 <= 1.5%）
  * - 初始停損（停損）：隔月翻綠 或 月收盤跌破進場月低點
- * - 分批鎖利（減碼50%）：持有中首次月收盤跌破 5 月線
+ * - 分批鎖利（減碼50%）：持有中首次月 MACD 紅柱縮小（hist < 前月 hist）
  * - 清倉出場（平倉）：剩餘 50% 等到月 MACD 柱狀體翻綠清倉
  */
 export function calculateMonthlyMacdSignals(monthlyCandles: StockCandle[]): {
@@ -96,7 +96,7 @@ export function calculateMonthlyMacdSignals(monthlyCandles: StockCandle[]): {
       const prevClose = monthlyCandles[i - 1].close;
       const monthGain = prevClose > 0 ? (c.close - prevClose) / prevClose : 0;
       const histRatio = c.close > 0 ? h / c.close : 1;
-      if (monthGain < 0 || monthGain > 0.15 || histRatio > 0.015 || c.close < 10) continue;
+      if (monthGain < 0 || monthGain > 0.20 || histRatio > 0.015 || c.close < 10) continue;
 
       let prevGreen = 0;
       for (let k = i - 1; k >= 0; k--) {
@@ -148,15 +148,15 @@ export function calculateMonthlyMacdSignals(monthlyCandles: StockCandle[]): {
         continue;
       }
 
-      // 3. 尚未減碼時，首次月收盤跌破 5 月線：先鎖利 50%
-      if (status === 'holding' && ma5[i] !== null && c.close < ma5[i]!) {
+      // 3. 尚未減碼時，首次月 MACD 紅柱縮小：先鎖利 50%
+      if (status === 'holding' && hist[i - 1] !== null && h < hist[i - 1]!) {
         status = 'half_sold';
         markers.push({
           time: c.date as Time,
           position: 'aboveBar',
           color: '#f59e0b',
           shape: 'circle',
-          text: '減碼50%(破5MA)',
+          text: '減碼50%(縮柱)',
         });
       }
     }
