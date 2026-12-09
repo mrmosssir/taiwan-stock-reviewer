@@ -116,7 +116,7 @@ export function calculateMonthlyMacdSignals(monthlyCandles: StockCandle[]): {
         position: 'belowBar',
         color: '#ef4444',
         shape: 'arrowUp',
-        text: `月翻紅 (${prevGreen}綠)`,
+        text: '月翻紅',
       });
     } else {
       // 1. 初始防守停損：隔月翻綠 或 月收盤跌破進場月低點

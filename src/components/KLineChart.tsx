@@ -343,8 +343,8 @@ export const KLineChart: React.FC<KLineChartProps> = ({
       timeScale: {
         borderColor: isDarkMode ? '#374151' : '#e2e8f0',
         timeVisible: true,
-        fixRightEdge: true,
-        rightOffset: 0,
+        fixRightEdge: false,
+        rightOffset: 3,
       },
       rightPriceScale: {
         borderColor: isDarkMode ? '#374151' : '#e2e8f0',
@@ -816,7 +816,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
           const effectiveBars = isNarrow ? Math.min(initialVisibleBars, 55) : initialVisibleBars;
           const targetRange = {
             from: data.length - effectiveBars,
-            to: data.length - 1,
+            to: data.length + 2,
           };
           chart.timeScale().setVisibleLogicalRange(targetRange);
           syncController?.setCurrentRange(targetRange, datasetKey);
