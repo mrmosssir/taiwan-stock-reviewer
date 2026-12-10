@@ -7,6 +7,7 @@ export interface MonthlyMacdLiveState {
   entryPrice?: number;
   entryLow?: number;
   ma5?: number | null;
+  ma12?: number | null;
   currentHist?: number | null;
   prevGreenMonths?: number;
 }
@@ -59,9 +60,9 @@ function calcMACD(closes: number[]): (number | null)[] {
 
 /**
  * 計算月 K 專屬策略訊號（策略 G）：
- * - 進場（月翻紅）：連綠 >= 3 月後第一根小小紅柱（當月漲幅 0% ~ +20%、柱體佔比 <= 1.5%）
+ * - 進場（月翻紅）：連綠 >= 3 月後第一根小小紅柱（當月漲幅 0% ~ +20%、柱體佔比 <= 1.5%、收盤站上 12 月線）
  * - 初始停損（停損）：隔月翻綠 或 月收盤跌破進場月低點
- * - 分批鎖利（減碼50%）：持有中首次月 MACD 紅柱縮小（hist < 前月 hist）
+ * - 分批鎖利（減碼50%）：持有中首次月 MACD 紅柱縮小（hist < 前月 hist），已減碼不補倉
  * - 清倉出場（平倉）：剩餘 50% 等到月 MACD 柱狀體翻綠清倉
  */
 export function calculateMonthlyMacdSignals(monthlyCandles: StockCandle[]): {
@@ -76,6 +77,7 @@ export function calculateMonthlyMacdSignals(monthlyCandles: StockCandle[]): {
   const closes = monthlyCandles.map((c) => c.close);
   const hist = calcMACD(closes);
   const ma5 = calcMA(closes, 5);
+  const ma12 = calcMA(closes, 12);
 
   let status: 'flat' | 'holding' | 'half_sold' = 'flat';
   let entryIdx = -1;
@@ -97,6 +99,7 @@ export function calculateMonthlyMacdSignals(monthlyCandles: StockCandle[]): {
       const monthGain = prevClose > 0 ? (c.close - prevClose) / prevClose : 0;
       const histRatio = c.close > 0 ? h / c.close : 1;
       if (monthGain < 0 || monthGain > 0.20 || histRatio > 0.015 || c.close < 10) continue;
+      if (ma12[i] === null || !(c.close > ma12[i]!)) continue;
 
       let prevGreen = 0;
       for (let k = i - 1; k >= 0; k--) {
@@ -171,6 +174,7 @@ export function calculateMonthlyMacdSignals(monthlyCandles: StockCandle[]): {
       entryPrice: status !== 'flat' ? round2(entryPrice) : undefined,
       entryLow: status !== 'flat' ? round2(entryLow) : undefined,
       ma5: ma5[lastIdx] !== null ? round2(ma5[lastIdx]!) : null,
+      ma12: ma12[lastIdx] !== null ? round2(ma12[lastIdx]!) : null,
       currentHist: hist[lastIdx] !== null ? Math.round(hist[lastIdx]! * 1000) / 1000 : null,
       prevGreenMonths: status !== 'flat' ? entryPrevGreen : undefined,
     },

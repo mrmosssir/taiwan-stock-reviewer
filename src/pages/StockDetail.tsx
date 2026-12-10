@@ -398,7 +398,7 @@ export const StockDetail: React.FC = () => {
     };
   }, [institutional, instTab]);
 
-  // Calculate signals: 月 K 切換為專屬「月 MACD 第一根小紅柱 (策略 H)」訊號；日/週 K 維持原本策略
+  // Calculate signals: 月 K 切換為專屬「月 MACD 第一根小紅柱 (策略 G)」訊號；日/週 K 維持原本策略
   const { markers, exitHint, monthlyMacdState } = useMemo(() => {
     if (timeframe === 'M') {
       const mRes = calculateMonthlyMacdSignals(displayCandles);
@@ -629,13 +629,13 @@ export const StockDetail: React.FC = () => {
               </span>
               {monthlyMacdState.status === 'flat' ? (
                 <span className="text-gray-600 dark:text-gray-300">
-                  目前空手（進場：連綠 ≥ 3 月後第一根小紅柱 0~20%；出場：50% 紅柱縮 1 根 ＋ 50% 等月紅柱翻綠）
+                  目前空手（進場：連綠 ≥ 3 月後第一根小紅柱 0~20% 且站上 12 月線；出場：50% 紅柱縮 1 根 ＋ 50% 等月紅柱翻綠）
                 </span>
               ) : (
                 <span className="font-semibold text-gray-800 dark:text-gray-100">
                   {monthlyMacdState.status === 'holding'
                     ? `波段持倉中 (100%) · ${monthlyMacdState.entryDate?.slice(0, 7)} 進場`
-                    : `已減碼 50% · 剩餘 50% 等待月紅柱翻綠清倉`}
+                    : `已減碼 50%（不補倉）· 剩餘 50% 等待月紅柱翻綠清倉`}
                 </span>
               )}
             </div>
@@ -643,6 +643,11 @@ export const StockDetail: React.FC = () => {
               {monthlyMacdState.entryLow !== undefined && (
                 <span>
                   防守低點 <strong className="text-red-600 dark:text-red-400">{monthlyMacdState.entryLow.toFixed(2)}</strong>
+                </span>
+              )}
+              {monthlyMacdState.ma12 !== null && monthlyMacdState.ma12 !== undefined && (
+                <span>
+                  12月線 <strong className="text-indigo-600 dark:text-indigo-400">{monthlyMacdState.ma12.toFixed(2)}</strong>
                 </span>
               )}
               {monthlyMacdState.ma5 !== null && monthlyMacdState.ma5 !== undefined && (
