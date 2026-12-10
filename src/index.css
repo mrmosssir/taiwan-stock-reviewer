@@ -17,45 +17,49 @@ body {
   display: none;
 }
 
-/* 精緻細型橫向滾動條（頁籤列專用，支援淺色與深色模式） */
-.scrollbar-thin-x {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(156, 163, 175, 0.55) transparent;
+/* 精緻細型橫向滾動條（頁籤列專用，支援 macOS Chrome/Safari 常駐顯示與淺/深色模式） */
+/* 注意：Chrome 121+ 若同時設定 scrollbar-width/scrollbar-color 會忽略 ::-webkit-scrollbar 並退回 macOS 隱藏式捲軸，因此僅針對不支援 ::-webkit-scrollbar 的 Firefox 啟用標準屬性 */
+@supports not selector(::-webkit-scrollbar) {
+  .scrollbar-thin-x {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(156, 163, 175, 0.65) transparent;
+  }
+
+  .dark .scrollbar-thin-x {
+    scrollbar-color: rgba(107, 114, 128, 0.7) transparent;
+  }
 }
 
 .scrollbar-thin-x::-webkit-scrollbar {
-  height: 6px;
+  height: 7px;
+  -webkit-appearance: none;
 }
 
 .scrollbar-thin-x::-webkit-scrollbar-track {
-  background: rgba(229, 231, 235, 0.55);
+  background: rgba(229, 231, 235, 0.7);
   border-radius: 9999px;
 }
 
 .scrollbar-thin-x::-webkit-scrollbar-thumb {
-  background: rgba(156, 163, 175, 0.65);
+  background: rgba(156, 163, 175, 0.75);
   border-radius: 9999px;
   transition: background-color 0.15s ease;
 }
 
 .scrollbar-thin-x::-webkit-scrollbar-thumb:hover {
-  background: rgba(107, 114, 128, 0.85);
-}
-
-.dark .scrollbar-thin-x {
-  scrollbar-color: rgba(107, 114, 128, 0.6) transparent;
+  background: rgba(107, 114, 128, 0.95);
 }
 
 .dark .scrollbar-thin-x::-webkit-scrollbar-track {
-  background: rgba(55, 65, 81, 0.45);
+  background: rgba(55, 65, 81, 0.55);
 }
 
 .dark .scrollbar-thin-x::-webkit-scrollbar-thumb {
-  background: rgba(107, 114, 128, 0.65);
+  background: rgba(107, 114, 128, 0.75);
 }
 
 .dark .scrollbar-thin-x::-webkit-scrollbar-thumb:hover {
-  background: rgba(156, 163, 175, 0.85);
+  background: rgba(156, 163, 175, 0.95);
 }
 
 /* iOS / Android PWA 獨立 App 模式安全區（避免頂部動態島／瀏海與底部手勢條重疊） */
