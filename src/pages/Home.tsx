@@ -126,6 +126,22 @@ export const Home = () => {
   });
   const [isLoadingMonthlyMacd, setIsLoadingMonthlyMacd] = useState(false);
   const [showMonthlyMacdGuide, setShowMonthlyMacdGuide] = useState(false);
+  const tabsScrollRef = useRef<HTMLDivElement | null>(null);
+
+  // 電腦版滑鼠在頁籤列直接滾動滾輪（免按 Shift）即可左右捲動
+  useEffect(() => {
+    const el = tabsScrollRef.current;
+    if (!el) return;
+    const handleWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    };
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, [isAuthenticated]);
   const fetchedMonthlyMacdRef = useRef(false);
 
   const [tickersMap, setTickersMap] = useState<Record<string, StockTicker>>({});
@@ -522,7 +538,10 @@ export const Home = () => {
           <>
 
         {/* 資料夾分頁區 */}
-        <div className="flex items-center gap-2 mb-4 overflow-x-auto pb-2 scrollbar-hide">
+        <div
+          ref={tabsScrollRef}
+          className="flex items-center gap-2 mb-4 overflow-x-auto pb-2.5 scrollbar-thin-x"
+        >
           <button
             onClick={() => setActiveFolderId('daily_picks')}
             className={clsx(
