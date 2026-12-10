@@ -192,7 +192,7 @@ export const fetchHistoricalCandles = async (
   const to = end.toISOString().split('T')[0];
 
   try {
-    const response = await axios.get(`${CLOUD_API_URL}?id=${symbol}&raw=1`);
+    const response = await axios.get(`${CLOUD_API_URL}?id=${symbol}`);
     const rawData = Array.isArray(response.data) ? response.data : response.data?.data;
     if (!Array.isArray(rawData) || rawData.length === 0) {
       return [];
@@ -221,7 +221,7 @@ export const fetchStockHistoryFull = async (
   symbol: string
 ): Promise<{ candles: StockCandle[]; institutional: InstitutionalData[] }> => {
   try {
-    const response = await axios.get(`${CLOUD_API_URL}?id=${symbol}&raw=1`);
+    const response = await axios.get(`${CLOUD_API_URL}?id=${symbol}`);
     const rawData = Array.isArray(response.data) ? response.data : response.data?.data;
     if (!Array.isArray(rawData) || rawData.length === 0) {
       return { candles: [], institutional: [] };
@@ -464,7 +464,7 @@ export const fetchInstitutionalInvestors = async (symbol: string, days: number =
   const startStr = startDate.toISOString().split('T')[0];
 
   try {
-    const response = await axios.get(`${CLOUD_API_URL}?id=${symbol}&raw=1`);
+    const response = await axios.get(`${CLOUD_API_URL}?id=${symbol}`);
     const rawData = Array.isArray(response.data) ? response.data : response.data?.data;
     if (!Array.isArray(rawData) || rawData.length === 0) return [];
 
