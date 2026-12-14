@@ -22,8 +22,8 @@ import { MarketInstChart } from '../components/MarketInstChart';
 import { MarketFuturesChart } from '../components/MarketFuturesChart';
 import { MarketMarginBalanceChart } from '../components/MarketMarginBalanceChart';
 import { MarketSectorFlow } from '../components/MarketSectorFlow';
-import { fetchMarketHistory, fetchMarketLatest, fetchQuote, fetchSectorFlow } from '../api';
-import type { MarketDailyRecord, StockCandle, StockQuote, SectorFlowItem } from '../api';
+import { fetchMarketHistory, fetchMarketLatest, fetchQuote, fetchSectorFlow, fetchConceptFlow } from '../api';
+import type { MarketDailyRecord, StockCandle, StockQuote, SectorFlowItem, ConceptFlowItem } from '../api';
 import { calculateMarketStrategySignals, type MarketStrategyMode } from '../utils/signals';
 import { aggregateMarketRecords } from '../utils/resample';
 import { calculateMarketSignals } from '../utils/marketEngine';
@@ -147,6 +147,10 @@ export const MarketOverview = () => {
   const [sectorFlowDate, setSectorFlowDate] = useState<string>('');
   const [sectorFlowList, setSectorFlowList] = useState<SectorFlowItem[]>([]);
   const [isSectorLoading, setIsSectorLoading] = useState<boolean>(false);
+  const [conceptFlowDate, setConceptFlowDate] = useState<string>('');
+  const [conceptFlowList, setConceptFlowList] = useState<ConceptFlowItem[]>([]);
+  const [isConceptLoading, setIsConceptLoading] = useState<boolean>(false);
+  const sectorLoadedRef = useRef<boolean>(false);
   const [strategyMode, setStrategyMode] = useState<MarketStrategyMode>('advanced_3x');
   const [showLogicModal, setShowLogicModal] = useState(false);
   const [showAllocationModal, setShowAllocationModal] = useState(false);
@@ -167,6 +171,7 @@ export const MarketOverview = () => {
       const res = await fetchSectorFlow(rebuild);
       setSectorFlowDate(res.date);
       setSectorFlowList(res.sectors);
+      sectorLoadedRef.current = true;
     } catch (e) {
       console.error('Failed to load sector money flow:', e);
     } finally {
@@ -174,9 +179,31 @@ export const MarketOverview = () => {
     }
   }, []);
 
+  const loadConceptFlowData = useCallback(async (rebuild = false) => {
+    setIsConceptLoading(true);
+    try {
+      const res = await fetchConceptFlow(rebuild);
+      setConceptFlowDate(res.date);
+      setConceptFlowList(res.concepts);
+    } catch (e) {
+      console.error('Failed to load concept money flow:', e);
+    } finally {
+      setIsConceptLoading(false);
+    }
+  }, []);
+
+  const handleMoneyFlowGroupChange = useCallback(
+    (mode: 'concepts' | 'sectors') => {
+      if (mode === 'sectors' && !sectorLoadedRef.current) {
+        loadSectorFlowData(false);
+      }
+    },
+    [loadSectorFlowData]
+  );
+
   const loadData = async () => {
     setIsLoading(true);
-    loadSectorFlowData(false);
+    loadConceptFlowData(false);
     try {
       const sessionInfo = getTaiwanMarketSession();
 
@@ -910,13 +937,18 @@ export const MarketOverview = () => {
               />
             )}
 
-            {/* 6. 大盤族群資金流向佔比與流入/流出排行 */}
+            {/* 6. 大盤資金流向佔比與流入/流出排行（預設顯示概念題材，可切換官方產業） */}
             {(activeTab === 'all' || activeTab === 'sector') && (
               <MarketSectorFlow
                 date={sectorFlowDate}
                 sectors={sectorFlowList}
                 isLoading={isSectorLoading}
                 onRefresh={loadSectorFlowData}
+                conceptDate={conceptFlowDate}
+                concepts={conceptFlowList}
+                isConceptLoading={isConceptLoading}
+                onRefreshConcepts={loadConceptFlowData}
+                onGroupModeChange={handleMoneyFlowGroupChange}
               />
             )}
           </div>

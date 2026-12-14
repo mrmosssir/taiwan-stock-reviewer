@@ -833,6 +833,56 @@ export const fetchSectorFlow = async (rebuild = false): Promise<SectorFlowRespon
   }
 };
 
+export interface ConceptFlowItem {
+  date: string;
+  conceptId: string;
+  conceptName: string;
+  kind: 'theme' | 'chain';
+  stockCount: number;
+  upCount: number;
+  downCount: number;
+  avgChangePct: number;
+  turnover: number;
+  turnoverRatio: number;
+  ratioDiff1d: number;
+  ratioDiff5d: number;
+  instNetAmount: number;
+  foreignNetAmount: number;
+  trustNetAmount: number;
+  topInflowStocks: SectorStockRepresentative[];
+  topOutflowStocks: SectorStockRepresentative[];
+}
+
+export interface ConceptFlowResponse {
+  date: string;
+  concepts: ConceptFlowItem[];
+}
+
+export const fetchConceptFlow = async (
+  rebuild = false,
+  kind?: 'theme' | 'chain'
+): Promise<ConceptFlowResponse> => {
+  try {
+    const params = new URLSearchParams();
+    if (rebuild) params.set('rebuild', '1');
+    if (kind) params.set('kind', kind);
+    const qs = params.toString();
+    const url = `${CLOUD_WORKER_BASE}/api/concept-flow${qs ? `?${qs}` : ''}`;
+    const response = await workerFetch(url);
+    const result = await response.json();
+    if (result.success && Array.isArray(result.concepts)) {
+      return {
+        date: result.date || '',
+        concepts: result.concepts,
+      };
+    }
+    return { date: '', concepts: [] };
+  } catch (error) {
+    console.error('Error fetching concept money flow:', error);
+    return { date: '', concepts: [] };
+  }
+};
+
 export interface IndustryCategoryItem {
   industry: string;
   totalCount: number;
@@ -882,6 +932,12 @@ export interface ConceptCategoryItem {
   upCount: number;
   downCount: number;
   avgChangePct: number;
+  turnoverRatio?: number;
+  ratioDiff1d?: number;
+  ratioDiff5d?: number;
+  instNetAmount?: number;
+  flowScore?: number;
+  flowStatus?: 'sun' | 'snow' | 'neutral';
   lastDate: string;
 }
 

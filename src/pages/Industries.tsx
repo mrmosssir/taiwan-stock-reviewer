@@ -49,7 +49,7 @@ export const Industries = () => {
   const initialTab: TabKey = searchParams.get('tab') === 'concepts' ? 'concepts' : 'industries';
   const rawSort = searchParams.get('sort');
   const initialSort: SortKey =
-    rawSort === 'change' || (rawSort === 'flow' && initialTab === 'industries') ? rawSort : 'active';
+    rawSort === 'change' || rawSort === 'flow' ? rawSort : 'active';
   const rawKind = searchParams.get('kind');
   const initialKind: ConceptKindFilter =
     rawKind === 'theme' || rawKind === 'chain' ? rawKind : 'all';
@@ -158,12 +158,10 @@ export const Industries = () => {
   }, [activeTab, conceptsLoaded, loadConcepts]);
 
   const handleTabChange = (tab: TabKey) => {
-    const nextSort: SortKey = tab === 'concepts' && sortBy === 'flow' ? 'active' : sortBy;
     setActiveTab(tab);
     setKeyword('');
     setError(null);
-    setSortBy(nextSort);
-    syncQueryParams({ tab, sort: nextSort, kind: conceptKind, q: '' });
+    syncQueryParams({ tab, sort: sortBy, kind: conceptKind, q: '' });
   };
 
   const handleSortChange = (nextSort: SortKey) => {
@@ -245,11 +243,15 @@ export const Industries = () => {
     });
 
     return [...filtered].sort((a, b) => {
+      if (sortBy === 'flow') {
+        return (b.flowScore ?? 0) - (a.flowScore ?? 0) || b.activeCount - a.activeCount;
+      }
       if (sortBy === 'change') {
         return b.avgChangePct - a.avgChangePct || b.activeCount - a.activeCount;
       }
       return (
         b.activeCount - a.activeCount ||
+        (b.flowScore ?? 0) - (a.flowScore ?? 0) ||
         b.avgChangePct - a.avgChangePct ||
         a.name.localeCompare(b.name)
       );
@@ -386,17 +388,11 @@ export const Industries = () => {
           </div>
 
           <div className="flex items-center gap-1 bg-gray-200/70 dark:bg-gray-800 p-1 rounded-xl border border-gray-200/80 dark:border-gray-700 text-xs font-semibold self-start sm:self-auto">
-            {(activeTab === 'industries'
-              ? [
-                  { id: 'active' as const, label: '啟動股數' },
-                  { id: 'flow' as const, label: '資金強弱' },
-                  { id: 'change' as const, label: '平均漲跌' },
-                ]
-              : [
-                  { id: 'active' as const, label: '啟動股數' },
-                  { id: 'change' as const, label: '平均漲跌' },
-                ]
-            ).map((opt) => (
+            {[
+              { id: 'active' as const, label: '啟動股數' },
+              { id: 'flow' as const, label: '資金強弱' },
+              { id: 'change' as const, label: '平均漲跌' },
+            ].map((opt) => (
               <button
                 key={opt.id}
                 onClick={() => handleSortChange(opt.id)}
@@ -529,6 +525,8 @@ export const Industries = () => {
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
             {displayedConcepts.map((item) => {
+              const isSun = item.flowStatus === 'sun';
+              const isSnow = item.flowStatus === 'snow';
               const isUp = item.avgChangePct > 0;
               const isDown = item.avgChangePct < 0;
 
@@ -536,13 +534,37 @@ export const Industries = () => {
                 <button
                   key={item.id}
                   onClick={() => navigate(`/concepts/${encodeURIComponent(item.id)}`)}
-                  className="relative text-left rounded-2xl p-3.5 sm:p-4 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-600 transition-all cursor-pointer active:scale-[0.98] hover:shadow-md flex flex-col justify-between min-h-[112px] sm:min-h-[120px]"
+                  className={clsx(
+                    'relative text-left rounded-2xl p-3.5 sm:p-4 bg-white dark:bg-gray-800 border transition-all cursor-pointer active:scale-[0.98] hover:shadow-md flex flex-col justify-between min-h-[112px] sm:min-h-[120px]',
+                    isSun
+                      ? 'border-amber-300/80 dark:border-amber-700/70 hover:border-amber-400'
+                      : isSnow
+                      ? 'border-sky-300/80 dark:border-sky-700/70 hover:border-sky-400'
+                      : 'border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-600'
+                  )}
                 >
-                  <div>
+                  {isSun && (
+                    <span
+                      title="強勢資金湧入"
+                      className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-amber-100 dark:bg-amber-900/50 text-amber-500 flex items-center justify-center shadow-xs"
+                    >
+                      <Sun size={16} strokeWidth={2.4} />
+                    </span>
+                  )}
+                  {isSnow && (
+                    <span
+                      title="弱勢資金流出"
+                      className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-sky-100 dark:bg-sky-900/50 text-sky-500 flex items-center justify-center shadow-xs"
+                    >
+                      <Snowflake size={16} strokeWidth={2.4} />
+                    </span>
+                  )}
+
+                  <div className={clsx('pr-8', !isSun && !isSnow && 'pr-0')}>
                     <div className="font-bold text-sm sm:text-base text-gray-900 dark:text-white leading-snug line-clamp-2">
                       {item.name}
                     </div>
-                    <div className="flex items-center gap-2 mt-1.5 text-[11px] text-gray-400 dark:text-gray-500">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1.5 text-[11px] text-gray-400 dark:text-gray-500">
                       <span>共 {item.totalCount} 檔</span>
                       {item.avgChangePct !== 0 && (
                         <span
@@ -554,6 +576,11 @@ export const Industries = () => {
                         >
                           {isUp ? '+' : ''}
                           {item.avgChangePct.toFixed(2)}%
+                        </span>
+                      )}
+                      {item.turnoverRatio !== undefined && item.turnoverRatio > 0 && (
+                        <span className="text-gray-400 dark:text-gray-500">
+                          佔比 {item.turnoverRatio.toFixed(1)}%
                         </span>
                       )}
                     </div>
