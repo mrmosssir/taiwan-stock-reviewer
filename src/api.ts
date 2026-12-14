@@ -1,38 +1,7 @@
-import axios from 'axios';
 import {
   CLOUD_WORKER_BASE,
-  getAuthToken,
-  notifyAuthInvalid,
   workerFetch,
 } from './utils/authClient';
-
-// 為指向 cloud-stock-chooser Worker 的 axios 請求自動附加 Bearer Token 與 401 後踢前攔截
-axios.interceptors.request.use((config) => {
-  const url = String(config.url || '');
-  if (url.startsWith(CLOUD_WORKER_BASE)) {
-    const token = getAuthToken();
-    if (token) {
-      config.headers = config.headers || {};
-      (config.headers as any).Authorization = `Bearer ${token}`;
-    }
-  }
-  return config;
-});
-
-axios.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    const url = String(error?.config?.url || '');
-    if (url.startsWith(CLOUD_WORKER_BASE) && error?.response?.status === 401 && getAuthToken()) {
-      const body = error.response.data;
-      notifyAuthInvalid({
-        code: body?.code,
-        message: body?.error || '登入階段已失效，請重新登入',
-      });
-    }
-    return Promise.reject(error);
-  }
-);
 
 const CLOUD_API_URL = `${CLOUD_WORKER_BASE}/api/stock-history`;
 const CLOUD_PROXY_QUOTE_URL = `${CLOUD_WORKER_BASE}/api/get-realtime-quotes`;
@@ -165,16 +134,6 @@ export const adjustCandles = (candles: StockCandle[], dividends: DividendData[])
   return result;
 }
 
-export interface StockCandle {
-  date: string;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-  tradeValue?: number;
-}
-
 export const fetchHistoricalCandles = async (
   symbol: string,
   timeframe: string = 'D',
@@ -192,8 +151,10 @@ export const fetchHistoricalCandles = async (
   const to = end.toISOString().split('T')[0];
 
   try {
-    const response = await axios.get(`${CLOUD_API_URL}?id=${symbol}`);
-    const rawData = Array.isArray(response.data) ? response.data : response.data?.data;
+    const response = await workerFetch(`${CLOUD_API_URL}?id=${encodeURIComponent(symbol)}`);
+    if (!response.ok) return [];
+    const payload = await response.json();
+    const rawData = Array.isArray(payload) ? payload : payload?.data;
     if (!Array.isArray(rawData) || rawData.length === 0) {
       return [];
     }
@@ -221,8 +182,10 @@ export const fetchStockHistoryFull = async (
   symbol: string
 ): Promise<{ candles: StockCandle[]; institutional: InstitutionalData[] }> => {
   try {
-    const response = await axios.get(`${CLOUD_API_URL}?id=${symbol}`);
-    const rawData = Array.isArray(response.data) ? response.data : response.data?.data;
+    const response = await workerFetch(`${CLOUD_API_URL}?id=${encodeURIComponent(symbol)}`);
+    if (!response.ok) return { candles: [], institutional: [] };
+    const payload = await response.json();
+    const rawData = Array.isArray(payload) ? payload : payload?.data;
     if (!Array.isArray(rawData) || rawData.length === 0) {
       return { candles: [], institutional: [] };
     }
@@ -254,7 +217,7 @@ export const fetchStockHistoryFull = async (
 
 export const fetchTicker = async (symbol: string): Promise<StockTicker> => {
   try {
-    const fetchUrl = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/stock-info?id=${symbol}`;
+    const fetchUrl = `${CLOUD_WORKER_BASE}/api/stock-info?id=${symbol}`;
     const response = await workerFetch(fetchUrl);
     if (!response.ok) {
       throw new Error(`Failed to fetch stock info, status: ${response.status}`);
@@ -294,7 +257,7 @@ export const fetchTicker = async (symbol: string): Promise<StockTicker> => {
 export const fetchTickers = async (symbols: string[]): Promise<Record<string, StockTicker>> => {
   if (symbols.length === 0) return {};
   try {
-    const fetchUrl = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/stock-info?ids=${symbols.join(',')}`;
+    const fetchUrl = `${CLOUD_WORKER_BASE}/api/stock-info?ids=${symbols.join(',')}`;
     const response = await workerFetch(fetchUrl);
     if (!response.ok) throw new Error(`Failed to fetch tickers, status: ${response.status}`);
     const data = await response.json();
@@ -348,7 +311,6 @@ export const fetchQuote = async (symbol: string): Promise<StockQuote> => {
 };
 
 // --- FinMind API Section ---
-const FINMIND_BASE_URL = 'https://api.finmindtrade.com/api/v4/data';
 
 export interface InstitutionalData {
   date: string;
@@ -430,30 +392,22 @@ export interface ComprehensiveFinancials {
   quarterly?: QuarterlyFinancialItem[];
 }
 
-export const fetchDividends = async (symbol: string, rangeDays: number = 3600): Promise<DividendData[]> => {
-  const startDate = new Date();
-  startDate.setDate(startDate.getDate() - rangeDays);
-  const startStr = startDate.toISOString().split('T')[0];
-
+export const fetchDividends = async (symbol: string, _rangeDays: number = 3600): Promise<DividendData[]> => {
   try {
-    const response = await axios.get(FINMIND_BASE_URL, {
-      params: {
-        dataset: 'TaiwanStockDividendResult',
-        data_id: symbol,
-        start_date: startStr
-      }
-    });
-
-    const rawData = response.data?.data;
-    if (!rawData || !Array.isArray(rawData)) return [];
+    const response = await workerFetch(
+      `${CLOUD_WORKER_BASE}/api/stock-dividends?id=${encodeURIComponent(symbol)}`
+    );
+    if (!response.ok) return [];
+    const payload = await response.json();
+    const rawData = Array.isArray(payload?.data) ? payload.data : [];
 
     return rawData.map((item: any) => ({
-      date: item.date,
-      beforePrice: Number(item.before_price) || 1,
-      afterPrice: Number(item.after_price) || 1
+      date: String(item.date || ''),
+      beforePrice: Number(item.beforePrice ?? item.before_price) || 1,
+      afterPrice: Number(item.afterPrice ?? item.after_price) || 1,
     }));
   } catch (error) {
-    console.error('FinMind Dividend Fetch Error:', error);
+    console.error('Cloud API Dividend Fetch Error:', error);
     return [];
   }
 };
@@ -464,8 +418,10 @@ export const fetchInstitutionalInvestors = async (symbol: string, days: number =
   const startStr = startDate.toISOString().split('T')[0];
 
   try {
-    const response = await axios.get(`${CLOUD_API_URL}?id=${symbol}`);
-    const rawData = Array.isArray(response.data) ? response.data : response.data?.data;
+    const response = await workerFetch(`${CLOUD_API_URL}?id=${encodeURIComponent(symbol)}`);
+    if (!response.ok) return [];
+    const payload = await response.json();
+    const rawData = Array.isArray(payload) ? payload : payload?.data;
     if (!Array.isArray(rawData) || rawData.length === 0) return [];
 
     const data = rawData
@@ -486,39 +442,24 @@ export const fetchInstitutionalInvestors = async (symbol: string, days: number =
 };
 
 export const fetchMarginTrading = async (symbol: string, days: number = 45): Promise<MarginData[]> => {
-  const startDate = new Date();
-  startDate.setDate(startDate.getDate() - days);
-  const startStr = startDate.toISOString().split('T')[0];
-
   try {
-    const response = await axios.get(FINMIND_BASE_URL, {
-      params: {
-        dataset: 'TaiwanStockMarginPurchaseShortSale',
-        data_id: symbol,
-        start_date: startStr
-      }
-    });
+    const response = await workerFetch(
+      `${CLOUD_WORKER_BASE}/api/stock-margin?id=${encodeURIComponent(symbol)}&days=${days}`
+    );
+    if (!response.ok) return [];
+    const payload = await response.json();
+    const rawData = Array.isArray(payload?.data) ? payload.data : [];
 
-    const rawData = response.data.data;
-    if (!rawData || !Array.isArray(rawData)) return [];
-
-    return rawData.map((item: any) => {
-      const marginBalance = Number(item.MarginPurchaseTodayBalance) || 0;
-      const shortBalance = Number(item.ShortSaleTodayBalance) || 0;
-      const prevMargin = Number(item.MarginPurchaseYesterdayBalance) || 0;
-      const prevShort = Number(item.ShortSaleYesterdayBalance) || 0;
-
-      return {
-        date: item.date,
-        marginBalance,
-        marginChange: marginBalance - prevMargin,
-        shortBalance,
-        shortChange: shortBalance - prevShort,
-        ratio: marginBalance > 0 ? (shortBalance / marginBalance) * 100 : 0
-      };
-    });
+    return rawData.map((item: any) => ({
+      date: String(item.date || ''),
+      marginBalance: Number(item.marginBalance) || 0,
+      marginChange: Number(item.marginChange) || 0,
+      shortBalance: Number(item.shortBalance) || 0,
+      shortChange: Number(item.shortChange) || 0,
+      ratio: Number(item.ratio) || 0,
+    }));
   } catch (error) {
-    console.error('FinMind Margin Fetch Error:', error);
+    console.error('Cloud API Margin Fetch Error:', error);
     return [];
   }
 };
@@ -539,7 +480,7 @@ export const fetchFinancialStatements = async (symbol: string): Promise<Comprehe
 
   try {
     const response = await workerFetch(
-      `https://cloud-stock-chooser.mrmosssir.workers.dev/api/stock-financials?id=${encodeURIComponent(symbol)}`
+      `${CLOUD_WORKER_BASE}/api/stock-financials?id=${encodeURIComponent(symbol)}`
     );
     if (!response.ok) return empty;
     const payload = await response.json();
@@ -583,7 +524,7 @@ export const fetchFinancialStatements = async (symbol: string): Promise<Comprehe
 
 export const fetchLatestPicks = async (): Promise<{ symbol: string; [key: string]: any }[]> => {
   try {
-    const response = await workerFetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/latest-picks');
+    const response = await workerFetch(`${CLOUD_WORKER_BASE}/api/latest-picks`);
     const result = await response.json();
     if (result.success && Array.isArray(result.data)) {
       return result.data;
@@ -645,7 +586,7 @@ export interface MajorHolderRankingsResponse {
 
 export const fetchMajorHolderRankings = async (limit = 20): Promise<MajorHolderRankingsResponse> => {
   try {
-    const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/major-holder-rankings?limit=${limit}`;
+    const url = `${CLOUD_WORKER_BASE}/api/major-holder-rankings?limit=${limit}`;
     const response = await workerFetch(url);
     const result = await response.json();
     if (result.success) {
@@ -725,7 +666,7 @@ export const fetchChipCleanlinessRankings = async (
   limit = 20
 ): Promise<ChipCleanlinessRankingsResponse> => {
   try {
-    const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/chip-cleanliness-rankings?limit=${limit}`;
+    const url = `${CLOUD_WORKER_BASE}/api/chip-cleanliness-rankings?limit=${limit}`;
     const response = await workerFetch(url);
     const result = await response.json();
     if (result.success) {
@@ -757,7 +698,7 @@ export const fetchStockChipCleanliness = async (
   symbol: string
 ): Promise<SingleStockChipCleanlinessResponse> => {
   try {
-    const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/stock-chip-cleanliness?id=${encodeURIComponent(symbol)}`;
+    const url = `${CLOUD_WORKER_BASE}/api/stock-chip-cleanliness?id=${encodeURIComponent(symbol)}`;
     const response = await workerFetch(url);
     const result = await response.json();
     if (result.success) {
@@ -804,7 +745,7 @@ export interface MonthlyMacdPicksResponse {
 
 export const fetchMonthlyMacdPicks = async (): Promise<MonthlyMacdPicksResponse> => {
   try {
-    const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/monthly-macd-picks`;
+    const url = `${CLOUD_WORKER_BASE}/api/monthly-macd-picks`;
     const response = await workerFetch(url);
     const result = await response.json();
     if (result.success) {
@@ -824,7 +765,7 @@ export const fetchMonthlyMacdPicks = async (): Promise<MonthlyMacdPicksResponse>
 
 export const fetchInstRankings = async (rebuild = false): Promise<InstRankingsResponse> => {
   try {
-    const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/inst-rankings${rebuild ? '?rebuild=1' : ''}`;
+    const url = `${CLOUD_WORKER_BASE}/api/inst-rankings${rebuild ? '?rebuild=1' : ''}`;
     const response = await workerFetch(url);
     const result = await response.json();
     if (result.success) {
@@ -876,7 +817,7 @@ export interface SectorFlowResponse {
 
 export const fetchSectorFlow = async (rebuild = false): Promise<SectorFlowResponse> => {
   try {
-    const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/sector-flow${rebuild ? '?rebuild=1' : ''}`;
+    const url = `${CLOUD_WORKER_BASE}/api/sector-flow${rebuild ? '?rebuild=1' : ''}`;
     const response = await workerFetch(url);
     const result = await response.json();
     if (result.success && Array.isArray(result.sectors)) {
@@ -969,7 +910,7 @@ export interface ConceptStocksResponse {
 }
 
 export const fetchConcepts = async (): Promise<ConceptsResponse> => {
-  const response = await workerFetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/concepts');
+  const response = await workerFetch(`${CLOUD_WORKER_BASE}/api/concepts`);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -984,7 +925,7 @@ export const fetchConcepts = async (): Promise<ConceptsResponse> => {
 };
 
 export const fetchConceptStocks = async (conceptId: string): Promise<ConceptStocksResponse> => {
-  const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/concept-stocks?id=${encodeURIComponent(conceptId)}`;
+  const url = `${CLOUD_WORKER_BASE}/api/concept-stocks?id=${encodeURIComponent(conceptId)}`;
   const response = await workerFetch(url);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
@@ -1007,7 +948,7 @@ export const fetchConceptStocks = async (conceptId: string): Promise<ConceptStoc
 };
 
 export const fetchIndustries = async (): Promise<IndustriesResponse> => {
-  const response = await workerFetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/industries');
+  const response = await workerFetch(`${CLOUD_WORKER_BASE}/api/industries`);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -1022,7 +963,7 @@ export const fetchIndustries = async (): Promise<IndustriesResponse> => {
 };
 
 export const fetchIndustryStocks = async (industry: string): Promise<IndustryStocksResponse> => {
-  const url = `https://cloud-stock-chooser.mrmosssir.workers.dev/api/industry-stocks?industry=${encodeURIComponent(industry)}`;
+  const url = `${CLOUD_WORKER_BASE}/api/industry-stocks?industry=${encodeURIComponent(industry)}`;
   const response = await workerFetch(url);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
@@ -1123,7 +1064,7 @@ export const normalizeMarketRecord = (raw: any): MarketDailyRecord => {
 
 export const fetchMarketLatest = async (): Promise<MarketDailyRecord | null> => {
   try {
-    const response = await workerFetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/market/latest');
+    const response = await workerFetch(`${CLOUD_WORKER_BASE}/api/market/latest`);
     const result = await response.json();
     if (result.success && result.data) {
       return normalizeMarketRecord(result.data);
@@ -1144,14 +1085,14 @@ export const fetchMarketHistory = async (
     if (beforeDate) {
       params.set('before', beforeDate);
     }
-    const response = await workerFetch(`https://cloud-stock-chooser.mrmosssir.workers.dev/api/market/history?${params.toString()}`);
+    const response = await workerFetch(`${CLOUD_WORKER_BASE}/api/market/history?${params.toString()}`);
     const result = await response.json();
     if (result.success && Array.isArray(result.data)) {
       const normalized: MarketDailyRecord[] = result.data.map(normalizeMarketRecord);
       const filtered = beforeDate ? normalized.filter((r) => r.date < beforeDate) : normalized;
       // 若遠端 Worker 尚未部署支援 before 參數，導致回傳最新 480 筆而被過濾為空，自動 fallback 以 days=all 取得對應區間
       if (beforeDate && filtered.length === 0 && result.hasMore === undefined) {
-        const allRes = await workerFetch('https://cloud-stock-chooser.mrmosssir.workers.dev/api/market/history?days=all');
+        const allRes = await workerFetch(`${CLOUD_WORKER_BASE}/api/market/history?days=all`);
         const allJson = await allRes.json();
         if (allJson.success && Array.isArray(allJson.data)) {
           const allNorm: MarketDailyRecord[] = allJson.data.map(normalizeMarketRecord);
