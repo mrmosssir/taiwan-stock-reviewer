@@ -30,12 +30,17 @@ const CORE_FILES = [
 ];
 
 const isCheck = process.argv.includes('--check');
+const ifPresent = process.argv.includes('--if-present');
 
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
 if (!fs.existsSync(SOURCE_DIR)) {
+  if (ifPresent) {
+    console.log(`ℹ️  Core source not found (${SOURCE_DIR}), using committed src/core/.`);
+    process.exit(0);
+  }
   console.error(`❌ Core source directory not found: ${SOURCE_DIR}`);
   console.error('   Set CORE_SOURCE_DIR or pass --source=/path/to/cloud-stock-chooser/src/core');
   process.exit(1);
