@@ -1,59 +1,9 @@
-import { SMA, MACD, Stochastic, BollingerBands, RSI } from 'technicalindicators';
 import type { StockCandle, InstitutionalData, StockTicker, ComprehensiveFinancials, MarketDailyRecord } from '../api';
 import type { SeriesMarker, Time } from 'lightweight-charts';
-
-// Helper to pad results to match input length
-const padData = (input: number[], result: number[]): (number | null)[] => {
-  const diff = input.length - result.length;
-  const padded = new Array(diff).fill(null);
-  return [...padded, ...result];
-};
+import { evaluateTrendSignalsCore } from '../core/trendEngine';
 
 // Helper to normalize date string to YYYY-MM-DD
 const normalizeDate = (d: string) => d.split('T')[0].replace(/\//g, '-');
-
-type TrendState = 'long' | null;
-
-// 動態判定是否為大型權值股 (方案 A：股票市值判定)
-const isLargeCapStock = (
-  candles: StockCandle[],
-  ticker: StockTicker | null,
-  financials?: ComprehensiveFinancials
-): boolean => {
-  if (ticker?.market === 'OTC') {
-    // 上櫃股原則上歸類為中小型股
-    return false;
-  }
-
-  // 1. 權值巨頭代號作為預設確認
-  const megaCapSymbols = ['2330', '2317', '2454', '2308', '2337', '2382', '2881', '2882', '2891', '2412', '2886', '2884', '2892', '1301', '1303', '2002'];
-  if (ticker && megaCapSymbols.includes(ticker.symbol)) {
-    return true;
-  }
-
-  // 2. 動態股票市值判定 (方案 A：當日收盤價 * 發行股數)
-  if (ticker && ticker.issuedShares && ticker.issuedShares > 0 && candles.length > 0) {
-    const latestClose = candles[candles.length - 1].close;
-    const marketCap = latestClose * ticker.issuedShares;
-    // 市值大於 1,000 億台幣視為大型權值股
-    if (marketCap > 100000000000) {
-      return true;
-    }
-    return false;
-  }
-
-  // 3. 備援判定：檢查最新季營收規模 (Revenue) > 200億
-  let latestRevenue = 0;
-  if (financials && financials.revenue.length > 0) {
-    latestRevenue = financials.revenue[financials.revenue.length - 1].value;
-  }
-  if (latestRevenue > 20000000000) {
-    return true;
-  }
-
-  // 移除了易受短線暴增干擾的 avgTurnover > 5億 條件，確保妖股爆量不會被誤判為大型股
-  return false;
-};
 
 export const SIGNAL_STRATEGIES = [
   { id: 'trend_v1', name: '波段趨勢策略 (原版)' },
@@ -99,314 +49,46 @@ const calculateTrendStrategyInternal = (
     return { markers: [], exitHint: null };
   }
 
-  const isLargeCap = isLargeCapStock(candles, ticker, financials);
-
-  const closes = candles.map(c => c.close);
-  const highs = candles.map(c => c.high);
-  const lows = candles.map(c => c.low);
-  const volumes = candles.map(c => c.volume);
-  const dates = candles.map(c => c.date);
-
-  // 1. Calculate Technical Indicators
-  const ma5 = padData(closes, SMA.calculate({ period: 5, values: closes }));
-  const ma10 = padData(closes, SMA.calculate({ period: 10, values: closes }));
-  const ma20 = padData(closes, SMA.calculate({ period: 20, values: closes }));
-  
-  // Volume MA for filters
-  const ma5Vol = padData(volumes, SMA.calculate({ period: 5, values: volumes }));
-  const ma20Vol = padData(volumes, SMA.calculate({ period: 20, values: volumes }));
-
-  const macdInput = {
-    values: closes,
-    fastPeriod: 12,
-    slowPeriod: 26,
-    signalPeriod: 9,
-    SimpleMAOscillator: false,
-    SimpleMASignal: false
-  };
-  const macdRaw = MACD.calculate(macdInput);
-  const diffMacd = closes.length - macdRaw.length;
-  const macdHist = new Array(diffMacd).fill(null).concat(macdRaw.map(m => m.histogram));
-
-  const stochInput = {
-    high: highs,
-    low: lows,
-    close: closes,
-    period: 9,
-    signalPeriod: 3
-  };
-  const stochRaw = Stochastic.calculate(stochInput);
-  const diffStoch = closes.length - stochRaw.length;
-  const kLine = new Array(diffStoch).fill(null).concat(stochRaw.map(s => s.k));
-  const dLine = new Array(diffStoch).fill(null).concat(stochRaw.map(s => s.d));
-
-  // Bollinger Bands
-  const bbRaw = BollingerBands.calculate({ period: 20, stdDev: 2, values: closes });
-  const bbUpper = padData(closes, bbRaw.map(b => b.upper));
-  const bbWidth = padData(closes, bbRaw.map(b => (b.upper - b.lower) / b.middle));
-
-  // RSI
-  const rsiRaw = RSI.calculate({ period: 14, values: closes });
-  const rsi = padData(closes, rsiRaw);
-
-  // 2. Align Chip Data
-  const instMap = new Map(institutional.map(i => [normalizeDate(i.date), i]));
-
-  const markers: SeriesMarker<Time>[] = [];
-  let currentTrend: TrendState = null;
-  let trendDuration = 0;
-  let startPrice = 0;
-  let highestPrice = 0;
-  let lastAddIndex = 0;
-  let addCount = 0;
-
-  // 3. Iterate and Check Conditions
-  for (let i = 60; i < candles.length; i++) {
-    const date = dates[i];
-    const close = closes[i];
-    const openPrice = candles[i].open;
-    const prevClose = closes[i-1];
-    const prev2Close = closes[i-2];
-    const high = highs[i];
-    const low = lows[i];
-    const vol = volumes[i];
-    
-    // Indicators
-    const m5 = ma5[i] ?? 0;
-    const m10 = ma10[i] ?? 0;
-    const m20 = ma20[i] ?? 0;
-    const m5v = ma5Vol[i] ?? 0;
-    const m20v = ma20Vol[i] ?? 0;
-    const mh = macdHist[i] ?? 0;
-    const prevMh = macdHist[i-1] ?? 0;
-    const k = kLine[i] ?? 0;
-    const d = dLine[i] ?? 0;
-    
-    const bbU = bbUpper[i] ?? 0;
-    const bbW = bbWidth[i] ?? 0;
-    const prevBbW = bbWidth[i-1] ?? 0;
-    const rsiVal = rsi[i] ?? 50;
-
-    // Chip Data Helper
-    const getInst = (offset: number) => {
-      if (i - offset < 0) return { net: 0, netForeign: 0, netTrust: 0, netDealer: 0 };
-      return instMap.get(normalizeDate(dates[i - offset])) || { net: 0, netForeign: 0, netTrust: 0, netDealer: 0 };
+  const instMap = new Map(institutional.map((i) => [normalizeDate(i.date), i]));
+  const bars = candles.map((c) => {
+    const inst = instMap.get(normalizeDate(c.date));
+    return {
+      date: c.date,
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+      volume: c.volume,
+      netForeign: inst?.netForeign || 0,
+      netTrust: inst?.netTrust || 0,
+      netDealer: inst?.netDealer || 0,
     };
+  });
 
-    const instToday = getInst(0);
-    const instPrev1 = getInst(1);
-    const instPrev2 = getInst(2);
+  const latestQuarterRevenue =
+    financials && financials.revenue.length > 0
+      ? financials.revenue[financials.revenue.length - 1].value
+      : 0;
 
-    // 外資與投信近3日買超合力 (主力籌碼參考)
-    const major3DaysNet = (instToday.netForeign + instToday.netTrust) + 
-                          (instPrev1.netForeign + instPrev1.netTrust) + 
-                          (instPrev2.netForeign + instPrev2.netTrust);
+  const coreResult = evaluateTrendSignalsCore(bars, ticker, {
+    includeAddSignals: true,
+    includeScoreInText: true,
+    latestQuarterRevenue,
+  });
 
-    // Helper: Bias calculation
-    const bias20 = m20 > 0 ? (close - m20) / m20 : 0;
+  const markers: SeriesMarker<Time>[] = coreResult.markers.map((m) => ({
+    time: m.time as Time,
+    position: m.position,
+    color: m.color,
+    shape: m.shape,
+    text: m.text,
+  }));
 
-    // --- State Machine Logic ---
-    if (currentTrend === 'long') {
-      trendDuration++;
-      if (high > highestPrice) {
-        highestPrice = high;
-      }
-
-      // ----------------------------------------------------
-      // 1. 平倉邏輯 (Exit Signals) - 雙軌制平倉防護
-      // ----------------------------------------------------
-
-      let shouldExit = false;
-
-      if (isLargeCap) {
-        // 大型權值股平倉防護：走勢穩定，需連續 3 日跌破 MA20，或跌破 MA20 且伴隨法人強力連續賣超
-        const breakdownMA20 = (close < m20 && prevClose < m20 && prev2Close < m20) || (close < m20 * 0.99 && major3DaysNet < 0);
-        // 破前 20 日波段低點
-        const prev20Low = Math.min(...lows.slice(i-20, i));
-        const structureBreak = close < prev20Low;
-        // 起漲防護
-        const strictStop = trendDuration <= 10 && (close < startPrice * 0.92);
-
-        shouldExit = breakdownMA20 || structureBreak || strictStop;
-      } else {
-        // 中小型飆股平倉防護：三階層動態停利架構 (3-Tier Position Management)
-        const maxGain = startPrice > 0 ? (highestPrice - startPrice) / startPrice : 0;
-        const isClimaxSubside = (openPrice - close) / openPrice > 0.05 && 
-                                 (vol / m5v > 3.0) && 
-                                 (close - low) / (high - low) < 0.15 &&
-                                 (close < m10);
-        const strictStop = trendDuration <= 10 && (close < startPrice * 0.92);
-
-        if (maxGain > 0.40) {
-          // 【第三層：主升狂飆期】(maxGain > 40%) - 跌破 10MA 兩天內站不回去
-          const prevM10 = ma10[i-1] ?? 0;
-          const breakdownMA10TwoDays = close < m10 && prevClose < prevM10;
-          const breakdownMA20 = close < m20;
-          const trailingStop = close < highestPrice * 0.85 && close < m10;
-          shouldExit = breakdownMA10TwoDays || breakdownMA20 || trailingStop || isClimaxSubside;
-        } else if (maxGain >= 0.15) {
-          // 【第二層：波段防衛與成長期】(15% <= maxGain <= 40%) - 縮短月線觀察期與底型防護
-          const breakdownMA20 = (close < m20 && prevClose < m20) || (close < m20 && major3DaysNet < 0);
-          const prev8Low = Math.min(...lows.slice(i-8, i));
-          const structureBreak = close < prev8Low;
-          shouldExit = breakdownMA20 || structureBreak || isClimaxSubside;
-        } else {
-          // 【第一層：底部洗盤期】(maxGain < 15%) - 容忍震盪，啟動防甩轎機制
-          const breakdownMA20 = (close < m20 && prevClose < m20 && prev2Close < m20) || (close < m20 * 0.98 && (instToday.net < 0 || major3DaysNet < 0));
-          const prev15Low = Math.min(...lows.slice(i-15, i));
-          const structureBreak = close < prev15Low;
-          shouldExit = breakdownMA20 || structureBreak || isClimaxSubside || strictStop;
-        }
-      }
-
-      if (shouldExit) {
-        markers.push({
-          time: date as Time,
-          position: 'aboveBar',
-          color: '#ff9800', 
-          shape: 'arrowDown',
-          text: '平倉',
-        });
-        currentTrend = null;
-        trendDuration = 0;
-        lastAddIndex = 0;
-        addCount = 0;
-        continue;
-      }
-
-      // ----------------------------------------------------
-      // 2. 加碼邏輯 (Add Signals) - 雙軌制加碼與優化
-      // ----------------------------------------------------
-      if (i - lastAddIndex >= 5 && trendDuration >= 5 && addCount < 2) {
-        // 中期多頭排列為基礎底線
-        const midTermBullish = m10 > m20;
-        // 嚴格多頭排列 (指標突破時才需要)
-        const strictBullishArray = m5 > m10 && m10 > m20;
-
-        // 回測有撐條件 (Touch MA)
-        const isTouchingMA = (low <= m10 * 1.015 && close >= m20 * 0.99);
-        // K線防護：紅K 或 留下影線的洗盤K，避免接到長黑貫殺
-        const isRedCandle = close >= openPrice;
-        const hasLowerShadow = high > low && ((close - low) / (high - low) > 0.5);
-        const validTouchMA = isTouchingMA && (isRedCandle || hasLowerShadow);
-
-        // 指標轉強條件 (Indicator Synergy)
-        // 限制 KD 在中低位階黃金交叉 (K < 75)
-        const kdCross = k > d && kLine[i-1]! <= dLine[i-1]! && k < 75;
-        // 限制 MACD 柱狀體必須大於 0 (已翻紅)
-        const macdStrengthening = mh > prevMh && mh > 0;
-        const validIndicator = strictBullishArray && kdCross && macdStrengthening;
-
-        const dailyGain = prevClose > 0 ? (close - prevClose) / prevClose : 0;
-        
-        let instBuySupport = false;
-        let safeBias = false;
-
-        if (isLargeCap) {
-          // 大型股加碼：著重外資與法人進駐
-          instBuySupport = (instToday.netForeign > 0 || instToday.netTrust > 0) && major3DaysNet > 0;
-          safeBias = bias20 < 0.10;
-        } else {
-          // 中小型股加碼：支援出量上漲
-          instBuySupport = ((instToday.netForeign > 0 || instToday.netTrust > 0) && major3DaysNet > 0) || (vol / m20v > 1.5 && dailyGain > 0.02);
-          safeBias = bias20 < 0.15;
-        }
-
-        // 觸發條件：中期多頭趨勢下，(有效回測有撐 OR 指標再度轉強) 且有買盤支撐且乖離安全
-        if (midTermBullish && (validTouchMA || validIndicator) && instBuySupport && safeBias) {
-          markers.push({
-            time: date as Time,
-            position: 'belowBar',
-            color: '#2196F3',
-            shape: 'arrowUp',
-            text: '加碼',
-          });
-          lastAddIndex = i;
-          addCount++;
-        }
-      }
-    } else {
-      // ----------------------------------------------------
-      // 3. 啟動邏輯 (Entry Signals) - 雙軌制分流突破
-      // ----------------------------------------------------
-      // 專注於做多，不產生做空訊號。
-      
-      if (m20v >= 200000 && bias20 >= -0.05) {
-        let score = 0;
-        let baseVol = false;
-        let baseBullish = false;
-        let baseNearMA = false;
-        let baseInst = false;
-        
-        let trustRatioDaily = 0;
-        let foreignTrustRatioDaily = 0;
-        let todayMajorNet = 0;
-
-        if (ticker && ticker.issuedShares && ticker.issuedShares > 0) {
-          trustRatioDaily = (instToday.netTrust / ticker.issuedShares) * 100;
-          todayMajorNet = instToday.netForeign + instToday.netTrust + instToday.netDealer;
-          foreignTrustRatioDaily = (todayMajorNet / ticker.issuedShares) * 100;
-        } else {
-          todayMajorNet = instToday.netForeign + instToday.netTrust + instToday.netDealer;
-        }
-        
-        const macdSynergy = mh > 0 || (mh > prevMh && mh > -0.02);
-
-        if (isLargeCap) {
-          baseVol = m20v > 0 ? (m5v / m20v > 1.10 || vol / m20v > 1.15) : false;
-          baseBullish = rsiVal > 40 && rsiVal < 82 && macdSynergy && k > d;
-          baseNearMA = close > m20 && bias20 < 0.05;
-          baseInst = (ticker && ticker.issuedShares && ticker.issuedShares > 0) 
-            ? (trustRatioDaily > 0.015 || foreignTrustRatioDaily > 0.03) 
-            : (todayMajorNet > 0);
-        } else {
-          baseVol = m20v > 0 ? ((m5v / m20v > 1.58) || (vol / m20v > 2.0)) : false;
-          baseBullish = rsiVal > 40 && rsiVal < 86 && macdSynergy && k > d;
-          const isBbOpening = bbW > prevBbW * 1.05 && close >= bbU * 0.99;
-          baseNearMA = (close > m20 && bias20 < 0.08) || isBbOpening;
-          baseInst = (ticker && ticker.issuedShares && ticker.issuedShares > 0)
-            ? (trustRatioDaily > 0.03 || foreignTrustRatioDaily > 0.05)
-            : (todayMajorNet > 0);
-        }
-
-        if (baseVol) score += 15;
-        if (baseBullish) score += 15;
-        if (baseNearMA) score += 15;
-        if (baseInst) score += 15;
-
-        // 3. 動能外卡加分 (最高 40分)
-        const volRatio = m20v > 0 ? (vol / m20v) : 1;
-        score += Math.min(15, Math.max(0, (volRatio - 1) * 10)); // 爆量加分
-        
-        if (trustRatioDaily > 0) score += Math.min(10, trustRatioDaily * 100);
-        if (instToday.netTrust > 0 && instToday.netForeign > 0 && ticker && ticker.issuedShares && ticker.issuedShares > 0) {
-            score += 5; // 內外資聯手
-        }
-
-        if (rsiVal >= 55 && rsiVal <= 80) {
-            score += Math.min(10, (rsiVal - 55) * (10 / 25)); // 動能加分
-        }
-
-        score = Math.min(100, score); // 鎖定最高 100 分
-
-        if (score >= 60) {
-          markers.push({
-            time: date as Time,
-            position: 'belowBar',
-            color: '#e91e63',
-            shape: 'arrowUp',
-            text: `啟動(${Math.round(score)})`,
-          });
-          currentTrend = 'long';
-          trendDuration = 0;
-          startPrice = close;
-          highestPrice = high;
-          lastAddIndex = i;
-          addCount = 0;
-        }
-      }
-    }
-  }
+  const closes = candles.map((c) => c.close);
+  const lows = candles.map((c) => c.low);
+  const { isLargeCap } = coreResult;
+  const { currentTrend, trendDuration, startPrice, highestPrice, addCount } = coreResult.finalState;
+  const { ma10, ma20, ma5Vol } = coreResult.indicators;
 
   let exitHint: StockExitHint | null = null;
   const lastIdx = candles.length - 1;

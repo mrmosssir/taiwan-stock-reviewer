@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sync-core": "node scripts/sync-core.mjs",
+    "check-core": "node scripts/sync-core.mjs --check",
+    "test:core": "node scripts/test_core_golden.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",
