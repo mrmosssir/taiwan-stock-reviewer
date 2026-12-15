@@ -23,6 +23,7 @@ const SOURCE_DIR = path.resolve(
 );
 
 const CORE_FILES = [
+  'dividendAdjust.ts',
   'instFifo.ts',
   'monthlyMacdEngine.ts',
   'marketEngine.ts',

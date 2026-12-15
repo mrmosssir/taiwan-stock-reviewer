@@ -2,6 +2,7 @@ import {
   CLOUD_WORKER_BASE,
   workerFetch,
 } from './utils/authClient';
+import { adjustCandlesCore } from './core/dividendAdjust';
 
 const CLOUD_API_URL = `${CLOUD_WORKER_BASE}/api/stock-history`;
 const CLOUD_PROXY_QUOTE_URL = `${CLOUD_WORKER_BASE}/api/get-realtime-quotes`;
@@ -102,37 +103,8 @@ export interface DividendData {
 }
 
 export const adjustCandles = (candles: StockCandle[], dividends: DividendData[]): StockCandle[] => {
-  if (!dividends || dividends.length === 0 || !candles || candles.length === 0) return candles;
-  
-  const sortedDividends = [...dividends].sort((a, b) => a.date.localeCompare(b.date));
-  const result = [...candles];
-  let divIndex = sortedDividends.length - 1;
-  let currentFactor = 1.0;
-  
-  for (let i = result.length - 1; i >= 0; i--) {
-    let candle = { ...result[i] };
-    
-    while (divIndex >= 0 && candle.date < sortedDividends[divIndex].date) {
-      const div = sortedDividends[divIndex];
-      if (div.beforePrice > 0) {
-        currentFactor *= (div.afterPrice / div.beforePrice);
-      }
-      divIndex--;
-    }
-    
-    if (currentFactor !== 1.0) {
-      candle.open = Number((candle.open * currentFactor).toFixed(2));
-      candle.high = Number((candle.high * currentFactor).toFixed(2));
-      candle.low = Number((candle.low * currentFactor).toFixed(2));
-      candle.close = Number((candle.close * currentFactor).toFixed(2));
-      candle.volume = Math.round(candle.volume / currentFactor);
-    }
-    
-    result[i] = candle;
-  }
-  
-  return result;
-}
+  return adjustCandlesCore(candles, dividends);
+};
 
 export const fetchHistoricalCandles = async (
   symbol: string,
