@@ -12,6 +12,7 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import type { SectorFlowItem, ConceptFlowItem, SectorStockRepresentative } from '../api';
+import { formatBillion } from '../utils/formatters';
 
 interface MarketSectorFlowProps {
   date: string;
@@ -248,12 +249,6 @@ export const MarketSectorFlow: React.FC<MarketSectorFlowProps> = ({
       return { inflowList: inflow, outflowList: outflow };
     }
   }, [activeItems, flowMode]);
-
-  const formatBillion = (val: number) => {
-    const b = val / 1e8;
-    const sign = b > 0 ? '+' : '';
-    return `${sign}${b.toFixed(1)}億`;
-  };
 
   const unitLabel = groupMode === 'concepts' ? '概念' : '族群';
 

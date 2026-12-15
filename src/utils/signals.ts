@@ -1,6 +1,7 @@
 import type { StockCandle, InstitutionalData, StockTicker, ComprehensiveFinancials, MarketDailyRecord } from '../api';
 import type { SeriesMarker, Time } from 'lightweight-charts';
 import { evaluateTrendSignalsCore } from '../core/trendEngine';
+import { formatPrice as fmtPrice } from './formatters';
 
 // Helper to normalize date string to YYYY-MM-DD
 const normalizeDate = (d: string) => d.split('T')[0].replace(/\//g, '-');
@@ -26,11 +27,6 @@ export interface StockSignalsWithHint {
   markers: SeriesMarker<Time>[];
   exitHint: StockExitHint | null;
 }
-
-const fmtPrice = (price: number): string => {
-  if (!Number.isFinite(price) || price <= 0) return '-';
-  return Number(price.toFixed(2)).toString();
-};
 
 const fmtVolLots = (shares: number): string => {
   if (!Number.isFinite(shares) || shares <= 0) return '-';

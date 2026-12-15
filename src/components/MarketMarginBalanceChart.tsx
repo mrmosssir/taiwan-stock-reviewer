@@ -3,6 +3,7 @@ import { createChart, ColorType, LineSeries } from 'lightweight-charts';
 import type { IChartApi, ISeriesApi, Time } from 'lightweight-charts';
 import type { MarketDailyRecord } from '../api';
 import { type ChartSyncController, UNIFIED_PRICE_SCALE_WIDTH } from '../utils/chartSync';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface MarketMarginBalanceChartProps {
   data: MarketDailyRecord[];
@@ -28,22 +29,7 @@ export const MarketMarginBalanceChart: React.FC<MarketMarginBalanceChartProps> =
   const isUpdatingSeriesRef = useRef<boolean>(false);
 
   const [hoveredData, setHoveredData] = useState<MarketDailyRecord | null>(null);
-  const [isDarkMode, setIsDarkMode] = useState(() =>
-    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
-  );
-
-  useEffect(() => {
-    const updateTheme = () => {
-      setIsDarkMode(document.documentElement.classList.contains('dark'));
-    };
-    const observer = new MutationObserver(updateTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    window.addEventListener('theme-change', updateTheme);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('theme-change', updateTheme);
-    };
-  }, []);
+  const isDarkMode = useDarkMode();
 
   // 1. 建立常駐 Chart 與 Series 實例
   useEffect(() => {

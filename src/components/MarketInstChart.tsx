@@ -3,6 +3,7 @@ import { createChart, ColorType, HistogramSeries } from 'lightweight-charts';
 import type { IChartApi, ISeriesApi, Time } from 'lightweight-charts';
 import type { MarketDailyRecord } from '../api';
 import { type ChartSyncController, UNIFIED_PRICE_SCALE_WIDTH } from '../utils/chartSync';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface MarketInstChartProps {
   data: MarketDailyRecord[];
@@ -30,26 +31,11 @@ export const MarketInstChart: React.FC<MarketInstChartProps> = ({
 
   const [selectedInst, setSelectedInst] = useState<'foreign' | 'trust' | 'dealer' | 'total'>('total');
   const [hoveredData, setHoveredData] = useState<MarketDailyRecord | null>(null);
-  const [isDarkMode, setIsDarkMode] = useState(() =>
-    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
-  );
+  const isDarkMode = useDarkMode();
 
   useEffect(() => {
     selectedInstRef.current = selectedInst;
   }, [selectedInst]);
-
-  useEffect(() => {
-    const updateTheme = () => {
-      setIsDarkMode(document.documentElement.classList.contains('dark'));
-    };
-    const observer = new MutationObserver(updateTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    window.addEventListener('theme-change', updateTheme);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('theme-change', updateTheme);
-    };
-  }, []);
 
   const getInstValueInBillion = (d: MarketDailyRecord, instType: 'foreign' | 'trust' | 'dealer' | 'total') => {
     let val = d.totalInstNet;

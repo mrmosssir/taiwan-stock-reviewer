@@ -12,6 +12,7 @@ import type { StockCandle, InstitutionalData } from '../api';
 import { SMA, BollingerBands, MACD } from 'technicalindicators';
 import { type ChartSyncController, UNIFIED_PRICE_SCALE_WIDTH } from '../utils/chartSync';
 import { computeRollingInstFifoSeries } from '../core/instFifo';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 export type SubPaneIndicator = 'volume' | 'macd' | 'kd';
 
@@ -118,22 +119,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     onLoadMoreRef.current = onLoadMore;
   }, [onLoadMore]);
 
-  const [internalDarkMode, setInternalDarkMode] = useState(() => 
-    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
-  );
-
-  useEffect(() => {
-    const updateTheme = () => {
-      setInternalDarkMode(document.documentElement.classList.contains('dark'));
-    };
-    const observer = new MutationObserver(updateTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    window.addEventListener('theme-change', updateTheme);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('theme-change', updateTheme);
-    };
-  }, []);
+  const internalDarkMode = useDarkMode();
 
   const isDarkMode = propDarkMode !== undefined ? propDarkMode : internalDarkMode;
 
