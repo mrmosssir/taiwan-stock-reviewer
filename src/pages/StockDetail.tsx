@@ -295,6 +295,7 @@ export const StockDetail: React.FC = () => {
     macd: false,
     kd: false,
     instCost: true,
+    supportResistance: true,
   });
   const [isAdjusted, setIsAdjusted] = useState(false);
   const [showAllConcepts, setShowAllConcepts] = useState(false);
@@ -546,7 +547,7 @@ export const StockDetail: React.FC = () => {
                 還原K線
               </label>
               <div className="hidden sm:block h-4 w-px bg-gray-300 dark:bg-gray-600 mx-1"></div>
-              {['ma', 'instCost', 'bollinger'].map((key) => {
+              {['ma', 'instCost', 'bollinger', 'supportResistance'].map((key) => {
                 const isInstDisabled = key === 'instCost' && timeframe !== 'D';
                 return (
                   <label
@@ -567,7 +568,9 @@ export const StockDetail: React.FC = () => {
                       ? '均線'
                       : key === 'instCost'
                       ? '外投成本'
-                      : '布林'}
+                      : key === 'bollinger'
+                      ? '布林'
+                      : '支撐壓力'}
                   </label>
                 );
               })}

@@ -12,6 +12,8 @@ import type { StockCandle, InstitutionalData } from '../api';
 import { SMA, BollingerBands, MACD } from 'technicalindicators';
 import { type ChartSyncController, UNIFIED_PRICE_SCALE_WIDTH } from '../utils/chartSync';
 import { computeRollingInstFifoSeries } from '../core/instFifo';
+import { computeSupportResistanceZones } from '../utils/supportResistance';
+import { SRZonesPrimitive } from '../utils/srZonesPrimitive';
 import { useDarkMode } from '../hooks/useDarkMode';
 
 export type SubPaneIndicator = 'volume' | 'macd' | 'kd';
@@ -25,6 +27,7 @@ interface KLineChartProps {
     macd?: boolean;
     kd?: boolean;
     instCost?: boolean;
+    supportResistance?: boolean;
   };
   markers?: SeriesMarker<Time>[];
   onLoadMore?: () => void;
@@ -98,6 +101,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
   const chartRef = useRef<IChartApi | null>(null);
   const candlestickSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
+  const srZonesPrimitiveRef = useRef<SRZonesPrimitive | null>(null);
   const maSeriesRefs = useRef<ISeriesApi<'Line'>[]>([]);
   const bbSeriesRefs = useRef<ISeriesApi<'Line'>[]>([]);
   const instCostSeriesRefs = useRef<ISeriesApi<'Line'>[]>([]);
@@ -127,6 +131,12 @@ export const KLineChart: React.FC<KLineChartProps> = ({
   const instCostSeriesData = useMemo(() => {
     return computeRollingInstFifoSeries(data, institutional || []);
   }, [data, institutional]);
+
+  // 計算近期波段壓力與支撐區間（固定從最新收盤往回算，拖拉縮放不跳動；最多各 2 條）
+  const srZones = useMemo(() => {
+    if (!indicators.supportResistance || data.length < 15) return [];
+    return computeSupportResistanceZones(data, { maxResistance: 2, maxSupport: 2 });
+  }, [data, indicators.supportResistance]);
 
   // 計算台灣標準 KD(9, 3, 3) 指標數列（K = 2/3 前K + 1/3 RSV，D = 2/3 前D + 1/3 K）
   // 註：此處僅供副圖視覺顯示；個股與大盤策略核心 (src/core/trendEngine.ts、marketEngine.ts)
@@ -284,6 +294,10 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     });
     candlestickSeriesRef.current = candlestickSeries;
     markersPluginRef.current = createSeriesMarkers(candlestickSeries, []);
+    const srPrimitive = new SRZonesPrimitive();
+    srPrimitive.setDarkMode(isDarkMode);
+    candlestickSeries.attachPrimitive(srPrimitive);
+    srZonesPrimitiveRef.current = srPrimitive;
 
     // 若未使用外部 syncController 時的本地 Crosshair 監聽
     chart.subscribeCrosshairMove((param) => {
@@ -318,6 +332,12 @@ export const KLineChart: React.FC<KLineChartProps> = ({
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      if (candlestickSeriesRef.current && srZonesPrimitiveRef.current) {
+        try {
+          candlestickSeriesRef.current.detachPrimitive(srZonesPrimitiveRef.current);
+        } catch (e) {}
+      }
+      srZonesPrimitiveRef.current = null;
       candlestickSeriesRef.current = null;
       markersPluginRef.current = null;
       maSeriesRefs.current = [];
@@ -380,6 +400,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
           minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
         });
       }
+      srZonesPrimitiveRef.current?.setDarkMode(isDarkMode);
     }
   }, [isDarkMode]);
 
@@ -752,17 +773,20 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         }
       }
 
-      // 6. 必須在所有 Series (均線/布林/外投成本/副圖) 都完成 setData、共用 timeScale 索引重算後再設定 Markers，
+      // 6. 必須在所有 Series (均線/布林/外投成本/副圖) 都完成 setData、共用 timeScale 索引重算後再設定 Markers 與 S/R 區間，
       //    否則從日K (2500根) 切月K (132根) 時，markers 會誤索引到舊的日K時間軸位置而消失！
       if (markersPluginRef.current) {
         markersPluginRef.current.setMarkers(markers && markers.length > 0 ? markers : []);
+      }
+      if (srZonesPrimitiveRef.current) {
+        srZonesPrimitiveRef.current.setZones(srZones);
       }
     } catch (e) {
       console.error('Error updating series:', e);
     } finally {
       isUpdatingSeriesRef.current = false;
     }
-  }, [data, institutional, instCostSeriesData, kdSeriesData, subPane, isDarkMode, indicators.ma, indicators.bollinger, indicators.instCost, markers, initialVisibleBars, syncController]);
+  }, [data, institutional, instCostSeriesData, kdSeriesData, srZones, subPane, isDarkMode, indicators.ma, indicators.bollinger, indicators.instCost, indicators.supportResistance, markers, initialVisibleBars, syncController]);
 
   const activeDate = hoveredDate || (data.length > 0 ? data[data.length - 1].date : null);
   const activeSnap = activeDate ? snapshotMap.get(activeDate) : null;
@@ -853,6 +877,19 @@ export const KLineChart: React.FC<KLineChartProps> = ({
               <span className="inline-flex items-center gap-1.5 text-sky-600 dark:text-sky-400">
                 <span className="inline-block w-2.5 h-0.5 border-b border-dashed border-sky-500" />
                 BB(20,2) 上:<strong>{formatNum(activeSnap.bbUpper)}</strong> 中:<strong>{formatNum(activeSnap.bbMiddle)}</strong> 下:<strong>{formatNum(activeSnap.bbLower)}</strong>
+              </span>
+            )}
+
+            {indicators.supportResistance && srZones.length > 0 && (
+              <span className="inline-flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 text-red-600 dark:text-red-400">
+                  <span className="inline-block w-2.5 h-2 rounded-[2px] bg-red-500/25 border border-red-500/60" />
+                  壓力區
+                </span>
+                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                  <span className="inline-block w-2.5 h-2 rounded-[2px] bg-emerald-500/25 border border-emerald-500/60" />
+                  支撐區
+                </span>
               </span>
             )}
           </div>

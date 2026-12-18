@@ -152,6 +152,7 @@ export const MarketOverview = () => {
   const [isConceptLoading, setIsConceptLoading] = useState<boolean>(false);
   const sectorLoadedRef = useRef<boolean>(false);
   const [strategyMode, setStrategyMode] = useState<MarketStrategyMode>('advanced_3x');
+  const [showSRZones, setShowSRZones] = useState(true);
   const [showLogicModal, setShowLogicModal] = useState(false);
   const [showAllocationModal, setShowAllocationModal] = useState(false);
 
@@ -796,6 +797,17 @@ export const MarketOverview = () => {
 
                 {/* 策略切換與兩個說明彈窗按鈕 */}
                 <div className="flex flex-wrap items-center gap-2">
+                  {/* 支撐壓力區開關 */}
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-700/80 text-xs font-medium text-gray-700 dark:text-gray-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={showSRZones}
+                      onChange={(e) => setShowSRZones(e.target.checked)}
+                      className="rounded text-blue-600"
+                    />
+                    支撐壓力
+                  </label>
+
                   {/* 策略版本切換 */}
                   <div className="flex items-center bg-gray-100 dark:bg-gray-700/80 p-1 rounded-lg text-xs">
                     {[
@@ -888,7 +900,7 @@ export const MarketOverview = () => {
               <KLineChart
                 data={candles}
                 markers={visibleMarkers}
-                indicators={{ ma: true, bollinger: false, macd: false, kd: false }}
+                indicators={{ ma: true, bollinger: false, macd: false, kd: false, supportResistance: showSRZones }}
                 initialVisibleBars={initialVisibleBars}
                 onLoadMore={handleLoadMoreHistory}
                 syncController={syncController}
