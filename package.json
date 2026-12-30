@@ -17,11 +17,8 @@
   },
   "dependencies": {
     "@lucide/vue": "^1.96.0",
-    "clsx": "^2.1.1",
-    "date-fns": "^4.1.0",
     "lightweight-charts": "^5.1.0",
     "pinia": "^4.1.1",
-    "tailwind-merge": "^3.4.0",
     "technicalindicators": "^3.1.0",
     "vue": "^3.5.48",
     "vue-router": "^5.7.7"
@@ -31,7 +28,6 @@
     "@tailwindcss/postcss": "^4.1.18",
     "@types/node": "^24.10.1",
     "@vitejs/plugin-vue": "^6.1.2",
-    "autoprefixer": "^10.4.24",
     "eslint": "^9.39.1",
     "eslint-plugin-vue": "^10.14.0",
     "globals": "^16.5.0",

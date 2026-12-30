@@ -183,51 +183,6 @@ export const adjustCandles = (candles: StockCandle[], dividends: DividendData[])
   return adjustCandlesCore(candles, dividends);
 };
 
-export const fetchHistoricalCandles = async (
-  symbol: string,
-  timeframe: string = 'D',
-  rangeDays: number = 360,
-  endDateStr?: string
-): Promise<StockCandle[]> => {
-  const effectiveRange =
-    rangeDays !== 360 ? rangeDays : timeframe === 'M' ? 1800 : timeframe === 'W' ? 730 : 360;
-  const end = endDateStr ? new Date(endDateStr) : new Date();
-  const start = new Date(end);
-  start.setDate(start.getDate() - effectiveRange);
-
-  const from = start.toISOString().split('T')[0];
-  const to = end.toISOString().split('T')[0];
-
-  try {
-    const response = await workerFetch(`${CLOUD_API_URL}?id=${encodeURIComponent(symbol)}`);
-    if (!response.ok) return [];
-    const payload = await response.json();
-    const rawData: RawHistoryRow[] = Array.isArray(payload)
-      ? payload
-      : Array.isArray(payload?.data)
-        ? payload.data
-        : [];
-    if (rawData.length === 0) {
-      return [];
-    }
-
-    return rawData
-      .filter((item) => item.date >= from && item.date <= to)
-      .map((item) => ({
-        date: item.date,
-        open: item.open,
-        high: item.high,
-        low: item.low,
-        close: item.close,
-        volume: item.volume,
-        tradeValue: Number(item.tradeValue) || 0,
-      }));
-  } catch (error) {
-    console.error(`Error fetching candles from ${from} to ${to}:`, error);
-    return [];
-  }
-};
-
 export const fetchStockHistoryFull = async (
   symbol: string
 ): Promise<{ candles: StockCandle[]; institutional: InstitutionalData[] }> => {
@@ -417,40 +372,6 @@ export const fetchDividends = async (symbol: string): Promise<DividendData[]> =>
     }));
   } catch (error) {
     console.error('Cloud API Dividend Fetch Error:', error);
-    return [];
-  }
-};
-
-export const fetchInstitutionalInvestors = async (
-  symbol: string,
-  days: number = 45
-): Promise<InstitutionalData[]> => {
-  const startDate = new Date();
-  startDate.setDate(startDate.getDate() - days);
-  const startStr = startDate.toISOString().split('T')[0];
-
-  try {
-    const response = await workerFetch(`${CLOUD_API_URL}?id=${encodeURIComponent(symbol)}`);
-    if (!response.ok) return [];
-    const payload = await response.json();
-    const rawData: RawHistoryRow[] = Array.isArray(payload)
-      ? payload
-      : Array.isArray(payload?.data)
-        ? payload.data
-        : [];
-    if (rawData.length === 0) return [];
-
-    return rawData
-      .filter((item) => item.date >= startStr)
-      .map((item) => ({
-        date: item.date,
-        net: (item.netForeign || 0) + (item.netTrust || 0) + (item.netDealer || 0),
-        netForeign: item.netForeign || 0,
-        netTrust: item.netTrust || 0,
-        netDealer: item.netDealer || 0,
-      }));
-  } catch (error) {
-    console.error('Cloud API Institutional Fetch Error:', error);
     return [];
   }
 };

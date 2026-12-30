@@ -171,11 +171,3 @@ export const fetchMarketHistoryPage = async (
     return { data: [], hasMore: false, total: 0 };
   }
 };
-
-export const fetchMarketHistory = async (
-  days: number | string = 480,
-  beforeDate?: string
-): Promise<MarketDailyRecord[]> => {
-  const page = await fetchMarketHistoryPage(days, beforeDate);
-  return page.data;
-};

@@ -6,10 +6,6 @@ import { formatPrice as fmtPrice } from './formatters';
 // Helper to normalize date string to YYYY-MM-DD
 const normalizeDate = (d: string) => d.split('T')[0].replace(/\//g, '-');
 
-export const SIGNAL_STRATEGIES = [
-  { id: 'trend_v1', name: '波段趨勢策略 (原版)' },
-];
-
 export interface StockExitConditionItem {
   label: string;
   detail: string;
@@ -283,16 +279,6 @@ export const calculateSignalsWithExitHint = (
   enforceDailyLimit = true
 ): StockSignalsWithHint => {
   return calculateTrendStrategyInternal(candles, institutional, ticker, financials, enforceDailyLimit);
-};
-
-export const calculateSignals = (
-  strategyId: string,
-  candles: StockCandle[],
-  institutional: InstitutionalData[],
-  ticker: StockTicker | null = null,
-  financials?: ComprehensiveFinancials
-): SeriesMarker<Time>[] => {
-  return calculateSignalsWithExitHint(strategyId, candles, institutional, ticker, financials).markers;
 };
 
 // ============================================================================

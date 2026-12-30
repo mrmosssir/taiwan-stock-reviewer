@@ -12,7 +12,7 @@ StockReview 是一個現代化的台股分析 Web PWA 應用程式，搭配 **Cl
 *   **跨市場格式化與色彩抽象層**：內建 `formatters.ts` 與 `marketColors.ts`，預先抽離台股（紅漲綠跌）與未來美股（綠漲紅跌）的價格、成交量、漲跌幅與色票規則。
 
 ### 2. 自選股主頁 (`/`)
-*   **多資料夾雲端自選股管理**：支援新增、重新命名、刪除資料夾（採用 `FolderDialogModal` 自訂對話框，全面移除原生 `prompt`/`confirm`/`alert`），並透過 `AuthContext` + `WatchlistContext` 自動同步至後端 D1。
+*   **多資料夾雲端自選股管理**：支援新增、重新命名、刪除資料夾（採用 `FolderDialogModal` 自訂對話框，全面移除原生 `prompt`/`confirm`/`alert`），並透過 Pinia `useAuthStore` + `useWatchlistStore` 自動同步至後端 D1。
 *   **內嵌即時搜尋加入**：輸入中文股名或代號即可於下拉選單快速加入當前資料夾。
 *   **增量報價抓取與頁面快取**：切換資料夾僅補抓缺少的 ticker，並保留捲動位置與錯誤重試機制。
 
