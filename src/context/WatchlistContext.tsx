@@ -48,15 +48,20 @@ function readLegacyLocalFolders(): WatchlistFolder[] | null {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed)) {
         candidate = parsed
-          .filter((f: any) => f && typeof f.name === 'string')
-          .map((f: any, idx: number) => ({
+          .filter(
+            (f: unknown): f is { id?: unknown; name: string; stocks?: unknown } =>
+              Boolean(f) &&
+              typeof f === 'object' &&
+              typeof (f as { name?: unknown }).name === 'string'
+          )
+          .map((f, idx: number) => ({
             id: typeof f.id === 'string' && f.id.trim() ? f.id.trim() : `local_${idx}`,
             name: f.name.trim() || '未命名清單',
             stocks: Array.isArray(f.stocks)
               ? Array.from(
                   new Set(
                     f.stocks
-                      .map((s: any) => String(s || '').trim())
+                      .map((s: unknown) => String(s || '').trim())
                       .filter(Boolean)
                   )
                 )
@@ -71,7 +76,7 @@ function readLegacyLocalFolders(): WatchlistFolder[] | null {
         const oldList = JSON.parse(oldSaved);
         if (Array.isArray(oldList) && oldList.length > 0) {
           const cleaned = Array.from(
-            new Set(oldList.map((s: any) => String(s || '').trim()).filter(Boolean))
+            new Set(oldList.map((s: unknown) => String(s || '').trim()).filter(Boolean))
           );
           if (cleaned.length > 0) {
             candidate = [{ id: 'default', name: '預設名單', stocks: cleaned }];
@@ -312,6 +317,7 @@ export const WatchlistProvider = ({ children }: { children: ReactNode }) => {
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useWatchlist = () => {
   const context = useContext(WatchlistContext);
   if (context === undefined) {

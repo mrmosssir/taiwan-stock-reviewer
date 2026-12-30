@@ -136,7 +136,7 @@ export function computeSupportResistanceZones(
       const bodyTop = Math.max(cur.open, cur.close);
       const minBand = getMinBand(cur.high);
       const maxSingleBand = getMaxSingleBand(cur.high);
-      let top = cur.high;
+      const top = cur.high;
       let bottom = bodyTop;
       if (top - bottom < minBand) {
         bottom = Math.max(cur.low, top - Math.min(atr * 0.22, cur.high * (maxBandPct * 0.5)));
@@ -162,7 +162,7 @@ export function computeSupportResistanceZones(
       const bodyBottom = Math.min(cur.open, cur.close);
       const minBand = getMinBand(cur.low);
       const maxSingleBand = getMaxSingleBand(cur.low);
-      let bottom = cur.low;
+      const bottom = cur.low;
       let top = bodyBottom;
       if (top - bottom < minBand) {
         top = Math.min(cur.high, bottom + Math.min(atr * 0.22, cur.low * (maxBandPct * 0.5)));

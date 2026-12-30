@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft,
   Flame,
   LayoutGrid,
   RefreshCw,
@@ -10,7 +9,7 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { ThemeToggle } from '../components/ThemeToggle';
+import { AppShell } from '../components/AppShell';
 import {
   fetchIndustries,
   fetchConcepts,
@@ -18,7 +17,6 @@ import {
   type ConceptCategoryItem,
 } from '../api';
 import {
-  useSmartBack,
   useScrollRestoration,
   getPageCache,
   setPageCache,
@@ -44,7 +42,6 @@ type ConceptKindFilter = 'all' | 'theme' | 'chain';
 
 export const Industries = () => {
   const navigate = useNavigate();
-  const handleBack = useSmartBack('/');
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab: TabKey = searchParams.get('tab') === 'concepts' ? 'concepts' : 'industries';
   const rawSort = searchParams.get('sort');
@@ -108,7 +105,7 @@ export const Industries = () => {
       });
       setIndustries(res.industries);
       setIndustryDate(res.date);
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error('Failed to load industries:', e);
       setError('無法載入產業分類資料，請稍後重試');
     } finally {
@@ -139,7 +136,7 @@ export const Industries = () => {
       setConcepts(res.concepts);
       setConceptDate(res.date);
       setConceptsLoaded(true);
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error('Failed to load concepts:', e);
       setError('無法載入概念題材資料，請稍後重試');
     } finally {
@@ -259,42 +256,27 @@ export const Industries = () => {
   }, [concepts, conceptKind, keyword, sortBy]);
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 font-sans transition-colors duration-200 pb-12">
-      <nav className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-20">
-        <div className="max-w-5xl mx-auto px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={handleBack}
-              className="p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 transition-colors shrink-0 cursor-pointer"
-              title="返回上一頁"
-            >
-              <ArrowLeft size={20} />
-            </button>
-            <div className="flex items-center gap-1.5 sm:gap-2 text-indigo-600 dark:text-indigo-400 min-w-0">
-              <LayoutGrid size={20} strokeWidth={2.5} className="shrink-0" />
-              <h1 className="text-base sm:text-xl font-bold tracking-tight text-gray-900 dark:text-white truncate">
-                分類選股
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={handleRefresh}
-              disabled={isLoading}
-              title="重新整理"
-              className="p-2 sm:px-3 sm:py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors disabled:opacity-50 flex items-center gap-1.5"
-            >
-              <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
-              <span className="hidden sm:inline">重新整理</span>
-            </button>
-            <ThemeToggle />
-          </div>
-        </div>
-      </nav>
-
+    <AppShell activeNav="industries" maxWidthClass="max-w-5xl">
       <main className="max-w-5xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400">
+            <LayoutGrid size={20} strokeWidth={2.5} className="shrink-0" />
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-gray-900 dark:text-white">
+              分類選股
+            </h1>
+          </div>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={isLoading}
+            title="重新整理"
+            className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
+            <span>重新整理</span>
+          </button>
+        </div>
+
         {/* 主分頁切換：官方產業 vs 概念題材 */}
         <div className="flex items-center gap-2">
           <button
@@ -619,6 +601,6 @@ export const Industries = () => {
           </div>
         )}
       </main>
-    </div>
+    </AppShell>
   );
 };

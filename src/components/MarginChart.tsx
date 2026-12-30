@@ -12,6 +12,11 @@ export const MarginChart: React.FC<MarginChartProps> = ({ data }) => {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const isDarkMode = useDarkMode();
+  const isDarkModeRef = useRef(isDarkMode);
+
+  useEffect(() => {
+    isDarkModeRef.current = isDarkMode;
+  }, [isDarkMode]);
 
   useEffect(() => {
     if (chartRef.current) {
@@ -36,24 +41,25 @@ export const MarginChart: React.FC<MarginChartProps> = ({ data }) => {
   useEffect(() => {
     if (!chartContainerRef.current || data.length === 0) return;
 
+    const dark = isDarkModeRef.current;
     const chart = createChart(chartContainerRef.current, {
       layout: {
         background: { type: ColorType.Solid, color: 'transparent' },
-        textColor: isDarkMode ? '#9ca3af' : '#64748b',
+        textColor: dark ? '#9ca3af' : '#64748b',
       },
       width: chartContainerRef.current.clientWidth,
       height: 200,
       grid: {
-        vertLines: { color: isDarkMode ? '#1f2937' : '#f1f5f9' },
-        horzLines: { color: isDarkMode ? '#1f2937' : '#f1f5f9' },
+        vertLines: { color: dark ? '#1f2937' : '#f1f5f9' },
+        horzLines: { color: dark ? '#1f2937' : '#f1f5f9' },
       },
       timeScale: {
-        borderColor: isDarkMode ? '#374151' : '#e2e8f0',
+        borderColor: dark ? '#374151' : '#e2e8f0',
         fixRightEdge: true,
         rightOffset: 0,
       },
       rightPriceScale: {
-        borderColor: isDarkMode ? '#374151' : '#e2e8f0',
+        borderColor: dark ? '#374151' : '#e2e8f0',
       }
     });
 

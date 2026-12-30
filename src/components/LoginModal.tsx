@@ -1,22 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Lock, User, KeyRound, X, AlertCircle, LogIn } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-export const LoginModal: React.FC = () => {
-  const { loginModalOpen, closeLoginModal, login, authNotice, clearAuthNotice } = useAuth();
+const LoginModalContent: React.FC = () => {
+  const { closeLoginModal, login, authNotice, clearAuthNotice } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (loginModalOpen) {
-      setError(null);
-      setPassword('');
-    }
-  }, [loginModalOpen]);
-
-  if (!loginModalOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,4 +135,10 @@ export const LoginModal: React.FC = () => {
       </div>
     </div>
   );
+};
+
+export const LoginModal: React.FC = () => {
+  const { loginModalOpen } = useAuth();
+  if (!loginModalOpen) return null;
+  return <LoginModalContent />;
 };

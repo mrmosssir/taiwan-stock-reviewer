@@ -107,3 +107,15 @@ export function setPageCache<T>(key: string, data: T, ttlMs = DEFAULT_CACHE_TTL_
     expiresAt: Date.now() + ttlMs,
   });
 }
+
+export function clearPageCache(prefix?: string): void {
+  if (!prefix) {
+    pageCacheStore.clear();
+    return;
+  }
+  for (const key of pageCacheStore.keys()) {
+    if (key.startsWith(prefix)) {
+      pageCacheStore.delete(key);
+    }
+  }
+}

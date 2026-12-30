@@ -38,6 +38,14 @@ jobs:
           cache: 'npm'
       - name: Install dependencies
         run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Run unit & golden tests
+        run: |
+          npm run test:core
+          node scripts/test_support_resistance.mjs
+          node scripts/test_market_realtime_and_viewport.mjs
+          node scripts/test_search_and_formatters.mjs
       - name: Build
         run: npm run build
       - name: Setup Pages

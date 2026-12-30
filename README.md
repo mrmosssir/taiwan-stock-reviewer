@@ -1,52 +1,57 @@
-# StockReview - 台股盤後選股、概念題材與大盤分析儀表板
+# StockReview - 台股盤後選股、籌碼分析與大盤儀表板
 
-StockReview 是一個現代化的台股分析 Web 應用程式，搭配 **Cloud Stock Chooser (Cloudflare Workers + D1 + R2)** 後端，整合多資料夾自選股、每日波段選股、全市場外投成本比排行、官方產業與概念題材分類、大盤多空量化儀表板，以及專業 K 線與財報分析。
+StockReview 是一個現代化的台股分析 Web PWA 應用程式，搭配 **Cloud Stock Chooser (Cloudflare Workers + D1 + R2)** 後端，整合雲端多資料夾自選股、5 大盤後選股榜單、全域 `⌘K` 模糊搜尋、官方產業與概念題材分類、大盤多空量化儀表板，以及專業 K 線、籌碼潔淨度與基本面財報分析。
 
 ---
 
 ## 🚀 功能特色
 
-### 1. 首頁觀察名單與盤後排行 (`Home`)
-*   **多資料夾自選股管理**：支援新增、重新命名、刪除資料夾，儲存於瀏覽器 `localStorage`。
-*   **每日推薦（波段啟動名單）**：串接後端選股引擎，快速檢視當日符合多方波段訊號的個股。
-*   **外投成本排行 (Top 10)**：檢視全市場 1 / 6 / 12 日「外資＋投信」累積投入成本佔總市值比前 10 名，並顯示推估外投均價與現價乖離率。
-*   **極速收盤報價**：個股列表直接讀取後端 D1 最新收盤價與漲跌幅，秒開不卡頓。
+### 1. 統一導覽殼與手機底部導覽列 (`AppShell`)
+*   **桌機頂部導覽 ＋ 手機底部 Tab Bar (`< 640px`)**：四大核心主線固定入口——**自選股 (`/`)**、**選股榜單 (`/rankings`)**、**分類選股 (`/industries`)**、**大盤總覽 (`/market`)**。
+*   **全域模糊搜尋 (`⌘K` / `Ctrl+K`)**：載入後端 `/api/stock-directory` 全市場輕量目錄，支援輸入股票代號、ETF（如 `0050`）或中文股名（如 `台積電`）即時模糊搜尋、鍵盤上下選擇與一鍵星號收藏。
+*   **跨市場格式化與色彩抽象層**：內建 `formatters.ts` 與 `marketColors.ts`，預先抽離台股（紅漲綠跌）與未來美股（綠漲紅跌）的價格、成交量、漲跌幅與色票規則。
 
-### 2. 分類選股：官方產業 ＋ 概念題材 (`Industries` / `IndustryStocks`)
-*   **官方產業分類**：顯示各產業總股數、**波段啟動股數**與平均漲跌幅，並以 **太陽（強勢資金湧入）／雪花（弱勢資金流出）** 標示族群動能，支援依啟動股數、資金強弱、平均漲跌排序。
-*   **概念題材與產業鏈**：整合 `Sinotrade/shioaji-data` 37 個主流族群（25 個熱門概念如 CoWoS、AI 伺服器、CPO、液冷散熱、機器人等 ＋ 12 條產業鏈），支援篩選全部 / 熱門概念 / 產業鏈與關鍵字搜尋，同樣依**啟動股數**排序。
-*   **分類成分股清單**：啟動股自動置頂並以火焰圖示標註，支援本地無限捲動分批渲染；概念題材模式另顯示 **上／中／下游**、**主力** 徽章與詳細產業關聯說明。
+### 2. 自選股主頁 (`/`)
+*   **多資料夾雲端自選股管理**：支援新增、重新命名、刪除資料夾（採用 `FolderDialogModal` 自訂對話框，全面移除原生 `prompt`/`confirm`/`alert`），並透過 `AuthContext` + `WatchlistContext` 自動同步至後端 D1。
+*   **內嵌即時搜尋加入**：輸入中文股名或代號即可於下拉選單快速加入當前資料夾。
+*   **增量報價抓取與頁面快取**：切換資料夾僅補抓缺少的 ticker，並保留捲動位置與錯誤重試機制。
 
-### 3. 大盤多空總覽 (`MarketOverview`)
-*   **加權指數 K 線與多空量化評分 (0~100)**：結合技術面、期貨未平倉與現貨法人/融資籌碼，支援歷史游標往前回溯載入。
-*   **籌碼與信用指標**：完整追蹤三大法人現貨買賣超、外資／投信／自營商台指期淨未平倉、融資融券變化。
-*   **全市場族群資金流向**：呈現各產業成交額佔比、較前 1 日 / 近 5 日佔比增減，以及外資＋投信資金淨流入/流出排行。
-*   **開休市守門員 (`tradingHours.ts`)**：僅於開盤日盤中自動輪詢大盤指數即時報價，盤後與休市日自動停止輪詢。
+### 3. 選股榜單 (`/rankings`)
+整合 5 大盤後量化篩選榜單並支援 URL 查詢參數（`?tab=...`）與返回快取：
+*   **每日推薦**：符合多方波段啟動訊號的個股。
+*   **外投成本排行 (1 / 6 / 12 日)**：外資＋投信累積投入成本佔總市值比 Top 20 與推估均價乖離率。
+*   **大戶買超排行**：集保 400 張大戶週增幅排行。
+*   **籌碼潔淨度**：0~100 籌碼潔淨 Top 榜與拉高出貨警示榜。
+*   **月 K MACD 選股**：連綠 ≥ 3 月後第一根小紅柱選股名單（內附策略說明彈窗）。
 
-### 4. 個股詳情頁 (`StockDetail`)
-*   **專業 K 線圖**：採用 **TradingView Lightweight Charts v5**，支援日／週／月線切換、還原 K 線、均線 (SMA)、布林通道、MACD、KD、多策略自動進出場訊號標註與深淺色主題同步。
-*   **概念題材標籤與產業定位卡片**：
-    *   K 線上方顯示精簡概念標籤（手機版單行水平滑動不擠壓圖表），點擊可直接跳轉查看同概念股清單。
-    *   K 線下方呈現「**概念題材與產業定位**」卡片，列出該股於各概念中的上/中/下游定位、主力角色與營收/業務關聯說明（超過 3 項自動收合）。
-*   **籌碼與基本面**：整合三大法人買賣超、近一個月融資融券趨勢圖與明細表，以及季度財報（獲利能力、營收表現、財務結構、現金流量）。
-*   **自選股快速收藏**：標題列星號下拉選單可直接將個股加入或移出任意自選資料夾。
+### 4. 分類選股：官方產業 ＋ 概念題材 (`/industries`、`/industries/:industry`、`/concepts/:conceptId`)
+*   **官方產業分類**：顯示各產業總股數、波段啟動股數、平均漲跌幅與資金流向太陽／雪花動能指標。
+*   **概念題材與產業鏈**：整合熱門概念題材與上/中/下游產業鏈，支援類型篩選與關鍵字搜尋。
+
+### 5. 大盤多空總覽 (`/market`)
+*   **非阻塞即時報價與開休市守門員**：優先秒開歷史 K 線與四大副圖（多空分數、三大法人現貨、台指期未平倉、融資餘額），盤中即時報價改於背景抓取並自動補上（含 09:00–09:20 開盤寬限期與 2 次連續過期才鎖休市機制）。
+*   **視窗位置精準保留**：歷史游標往前載入 (`beforeDate`)、盤中即時 K 棒追加與週期切換時均透過 `chartViewport.ts` 保留使用者當前瀏覽位置不跳動。
+*   **族群資金流向**：同時呈現官方產業與概念題材資金輪動排行。
+
+### 6. 個股詳情頁 (`/stock/:symbol`)
+*   **兩階段非阻塞載入**：第一階段優先載入基本資料、R2 歷史 K 線與除權息秒開主圖；第二階段在背景並行補齊融資融券、財務報表與籌碼潔淨度評分。
+*   **專業 K 線圖 (`KLineChart`)**：採用 **TradingView Lightweight Charts v5**，支援日／週／月線、還原 K 線、均線、外投真實 FIFO 成本線、布林通道、支撐壓力區間、成交量 / MACD / KD 副圖，並將偏好的週期與指標持久化至 `localStorage`。
+*   **籌碼與基本面**：包含 0~100 籌碼潔淨度四維度評分卡、三大法人近 30 日明細與連買連賣統計、融資融券走勢，以及月營收動能、季度獲利三率與現金流分析。
 
 ---
 
 ## 🛠️ 技術棧
 
-*   **Frontend**: [React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/) + [Vite](https://vitejs.dev/)
-*   **Styling**: [Tailwind CSS v4](https://tailwindcss.com/)（Class-based Dark Mode 與完整手機 RWD 響應式設計）
+*   **Frontend**: [React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/) + [Rolldown-Vite](https://vite.dev/)
+*   **Styling**: [Tailwind CSS v4](https://tailwindcss.com/)（Class-based Dark Mode 與 RWD 響應式設計）
 *   **Charts**: [Lightweight Charts v5](https://tradingview.github.io/lightweight-charts/) (TradingView)
 *   **Icons**: [Lucide React](https://lucide.dev/)
 *   **Routing**: React Router v7
-*   **Data Sources**:
-    *   **Cloud Stock Chooser API**（Cloudflare Workers + D1 + R2：K 線、選股訊號、最新收盤、外投排行、產業與概念分類、大盤與族群資金流向）
-    *   [FinMind API](https://finmind.github.io/)（個股融資融券、除權息與季度財報）
+*   **PWA**: Service Worker (`public/sw.js`，僅針對 hashed `/assets/*` 採 Cache-First，HTML 與 API 一律 Network-Only)
 
 ---
 
-## 📦 安裝與執行
+## 📦 安裝、測試與建置
 
 ```bash
 # 1. 安裝套件
@@ -55,7 +60,17 @@ npm install
 # 2. 啟動本地開發伺服器
 npm run dev
 
-# 3. 型別檢查與正式建置
+# 3. 程式碼檢查與核心引擎同步驗證
+npm run lint
+npm run check-core
+
+# 4. 執行單元測試與 Golden Snapshot 測試
+npm run test:core
+node scripts/test_support_resistance.mjs
+node scripts/test_market_realtime_and_viewport.mjs
+node scripts/test_search_and_formatters.mjs
+
+# 5. 型別檢查與正式建置
 npm run build
 ```
 
@@ -65,25 +80,37 @@ npm run build
 
 ```text
 src/
-├── api.ts                       # 後端與 FinMind API 串接與資料型別定義
-├── index.css                    # Tailwind v4 與深色模式配置
+├── api.ts                        # API barrel 匯出入口
+├── api/                          # 分模組 API 客戶端（stock / market / rankings / categories / watchlist）
+├── core/                         # 由 cloud-stock-chooser/src/core/ 同步之演算法引擎（不可直接修改）
 ├── context/
-│   └── WatchlistContext.tsx     # 多資料夾自選股狀態管理 (localStorage)
+│   ├── AuthContext.tsx           # 會員認證與 Session 失效監聽
+│   └── WatchlistContext.tsx      # 雲端多資料夾自選股狀態管理
+├── hooks/
+│   └── useDarkMode.ts            # 深淺色主題狀態 hook
 ├── utils/
-│   ├── signals.ts               # 多策略進出場訊號運算引擎
-│   ├── resample.ts              # 日／週／月 K 線與法人籌碼重採樣
-│   └── tradingHours.ts          # 台股開休市時段與假日守門員
+│   ├── chartViewport.ts          # K 線與副圖視窗區間保留引擎
+│   ├── chartSync.ts              # 多圖表十字線與時間軸同步控制器
+│   ├── formatters.ts             # 跨市場價格、金額、漲跌幅格式化
+│   ├── marketColors.ts           # 台/美股漲跌色票抽象層
+│   ├── stockDirectory.ts         # 全市場輕量目錄快取與模糊搜尋
+│   ├── supportResistance.ts      # 支撐壓力區間演算法
+│   ├── tradingHours.ts           # 台股開休市時段與開盤寬限期守門員
+│   └── navigation.ts             # 頁面快取與捲動還原
 ├── components/
-│   ├── AddStock.tsx             # 搜尋並加入自選股元件
-│   ├── KLineChart.tsx           # TradingView K 線圖元件
-│   ├── MarginChart.tsx          # 融資融券走勢圖元件
-│   ├── StockRow.tsx             # 首頁個股收盤價與外投排行單列元件
-│   └── ThemeToggle.tsx          # 深色／淺色主題切換鈕
+│   ├── AppShell.tsx              # 統一導覽列與手機底部 Tab Bar
+│   ├── GlobalSearchModal.tsx     # 全域 ⌘K 模糊搜尋彈窗
+│   ├── FolderDialogModal.tsx     # 自選股資料夾新增/改名/刪除對話框
+│   ├── KLineChart.tsx            # TradingView K 線主圖與副圖元件
+│   ├── MarketStrategyModals.tsx  # 大盤策略說明彈窗
+│   ├── StockDetailSkeleton.tsx   # 個股詳情頁骨架畫面
+│   └── stock/                    # 個股詳情頁模組（概念、籌碼、財報）
 ├── pages/
-│   ├── Home.tsx                 # 首頁（每日推薦、外投排行、自選資料夾）
-│   ├── Industries.tsx           # 分類選股主頁（官方產業 / 概念題材）
-│   ├── IndustryStocks.tsx       # 單一產業／概念題材成分股收盤清單
-│   ├── MarketOverview.tsx       # 大盤多空總覽與族群資金流向
-│   └── StockDetail.tsx          # 個股詳情頁（K 線、概念定位、籌碼、財報）
-└── App.tsx                      # 路由設定
+│   ├── Home.tsx                  # 自選股主頁 (/)
+│   ├── Rankings.tsx              # 5 大選股榜單 (/rankings)
+│   ├── Industries.tsx            # 分類選股主頁 (/industries)
+│   ├── IndustryStocks.tsx        # 單一產業／概念成分股清單
+│   ├── MarketOverview.tsx        # 大盤多空總覽 (/market)
+│   └── StockDetail.tsx           # 個股詳情頁 (/stock/:symbol)
+└── App.tsx                       # 路由設定
 ```

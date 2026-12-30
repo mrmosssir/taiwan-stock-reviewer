@@ -7,7 +7,14 @@ import {
   HistogramSeries,
   createSeriesMarkers
 } from 'lightweight-charts';
-import type { IChartApi, ISeriesApi, Time, SeriesMarker, ISeriesMarkersPluginApi } from 'lightweight-charts';
+import type {
+  IChartApi,
+  ISeriesApi,
+  SeriesType,
+  Time,
+  SeriesMarker,
+  ISeriesMarkersPluginApi,
+} from 'lightweight-charts';
 import type { StockCandle, InstitutionalData } from '../api';
 import { SMA, BollingerBands, MACD } from 'technicalindicators';
 import { type ChartSyncController, UNIFIED_PRICE_SCALE_WIDTH } from '../utils/chartSync';
@@ -110,7 +117,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
   const maSeriesRefs = useRef<ISeriesApi<'Line'>[]>([]);
   const bbSeriesRefs = useRef<ISeriesApi<'Line'>[]>([]);
   const instCostSeriesRefs = useRef<ISeriesApi<'Line'>[]>([]);
-  const subPaneSeriesRefs = useRef<ISeriesApi<any>[]>([]);
+  const subPaneSeriesRefs = useRef<ISeriesApi<SeriesType>[]>([]);
   const activeSubPaneTypeRef = useRef<SubPaneIndicator | null>(null);
   const dataMapRef = useRef<Map<string, StockCandle>>(new Map());
   const isLoadingMoreRef = useRef(false);
@@ -134,6 +141,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
   const internalDarkMode = useDarkMode();
 
   const isDarkMode = propDarkMode !== undefined ? propDarkMode : internalDarkMode;
+  const initialDarkModeRef = useRef(isDarkMode);
 
   // 計算外資＋投信 12 日 / 60 日滾動真實持倉成本線（真實日均價 VWAP + 外資/投信獨立 FIFO 先進先出庫存，與後端公式完全對齊）
   const instCostSeriesData = useMemo(() => {
@@ -179,28 +187,46 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     return { kArr, dArr };
   }, [data]);
 
+  // 共用技術指標預計算（一次計算同時供頂部彩色圖例列與圖表 Series 共用，避免重複運算）
+  const computedIndicators = useMemo(() => {
+    if (!data || data.length === 0) {
+      return {
+        ma5: [] as number[],
+        ma10: [] as number[],
+        ma20: [] as number[],
+        ma60: [] as number[],
+        bb: [] as { upper: number; middle: number; lower: number }[],
+        macd: [] as { MACD?: number; signal?: number; histogram?: number }[],
+      };
+    }
+    const closePrices = data.map((d) => d.close);
+    return {
+      ma5: SMA.calculate({ period: 5, values: closePrices }),
+      ma10: SMA.calculate({ period: 10, values: closePrices }),
+      ma20: SMA.calculate({ period: 20, values: closePrices }),
+      ma60: SMA.calculate({ period: 60, values: closePrices }),
+      bb: BollingerBands.calculate({ period: 20, stdDev: 2, values: closePrices }),
+      macd:
+        closePrices.length >= 26
+          ? MACD.calculate({
+              values: closePrices,
+              fastPeriod: 12,
+              slowPeriod: 26,
+              signalPeriod: 9,
+              SimpleMAOscillator: false,
+              SimpleMASignal: false,
+            })
+          : [],
+    };
+  }, [data]);
+
   // 計算每一期的開高低收與各項指標數值供頂部彩色圖例列即時顯示
   const snapshotMap = useMemo(() => {
     const map = new Map<string, BarIndicatorSnapshot>();
     if (!data || data.length === 0) return map;
 
-    const closePrices = data.map((d) => d.close);
-    const ma5Arr = SMA.calculate({ period: 5, values: closePrices });
-    const ma10Arr = SMA.calculate({ period: 10, values: closePrices });
-    const ma20Arr = SMA.calculate({ period: 20, values: closePrices });
-    const ma60Arr = SMA.calculate({ period: 60, values: closePrices });
-    const bbArr = BollingerBands.calculate({ period: 20, stdDev: 2, values: closePrices });
-    const macdArr =
-      closePrices.length >= 26
-        ? MACD.calculate({
-            values: closePrices,
-            fastPeriod: 12,
-            slowPeriod: 26,
-            signalPeriod: 9,
-            SimpleMAOscillator: false,
-            SimpleMASignal: false,
-          })
-        : [];
+    const { ma5: ma5Arr, ma10: ma10Arr, ma20: ma20Arr, ma60: ma60Arr, bb: bbArr, macd: macdArr } =
+      computedIndicators;
 
     const len = data.length;
     const d5 = len - ma5Arr.length;
@@ -246,7 +272,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     }
 
     return map;
-  }, [data, instCostSeriesData, kdSeriesData]);
+  }, [data, computedIndicators, instCostSeriesData, kdSeriesData]);
 
   // Initial Chart Creation
   useEffect(() => {
@@ -254,31 +280,32 @@ export const KLineChart: React.FC<KLineChartProps> = ({
 
     const getResponsiveHeight = (width: number) => (width < 640 ? 380 : 500);
     const initialWidth = chartContainerRef.current.clientWidth;
+    const dark = initialDarkModeRef.current;
 
     const chart = createChart(chartContainerRef.current, {
       layout: {
         background: { type: ColorType.Solid, color: 'transparent' },
-        textColor: isDarkMode ? '#9ca3af' : '#64748b',
+        textColor: dark ? '#9ca3af' : '#64748b',
         panes: {
-          separatorColor: isDarkMode ? '#374151' : '#e2e8f0',
-          separatorHoverColor: isDarkMode ? '#4b5563' : '#cbd5e1',
+          separatorColor: dark ? '#374151' : '#e2e8f0',
+          separatorHoverColor: dark ? '#4b5563' : '#cbd5e1',
           enableResize: true,
         },
       },
       width: initialWidth,
       height: getResponsiveHeight(initialWidth),
       grid: {
-        vertLines: { color: isDarkMode ? '#1f2937' : '#f1f5f9' },
-        horzLines: { color: isDarkMode ? '#1f2937' : '#f1f5f9' },
+        vertLines: { color: dark ? '#1f2937' : '#f1f5f9' },
+        horzLines: { color: dark ? '#1f2937' : '#f1f5f9' },
       },
       timeScale: {
-        borderColor: isDarkMode ? '#374151' : '#e2e8f0',
+        borderColor: dark ? '#374151' : '#e2e8f0',
         timeVisible: true,
         fixRightEdge: true,
         rightOffset: 0,
       },
       rightPriceScale: {
-        borderColor: isDarkMode ? '#374151' : '#e2e8f0',
+        borderColor: dark ? '#374151' : '#e2e8f0',
         minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
       },
     });
@@ -303,13 +330,13 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     candlestickSeriesRef.current = candlestickSeries;
     markersPluginRef.current = createSeriesMarkers(candlestickSeries, []);
     const srPrimitive = new SRZonesPrimitive();
-    srPrimitive.setDarkMode(isDarkMode);
+    srPrimitive.setDarkMode(dark);
     candlestickSeries.attachPrimitive(srPrimitive);
     srZonesPrimitiveRef.current = srPrimitive;
 
     // 若未使用外部 syncController 時的本地 Crosshair 監聽
     chart.subscribeCrosshairMove((param) => {
-      if (syncController) return;
+      if (syncControllerRef.current) return;
       if (!param.time || !param.point || param.point.x < 0 || param.point.y < 0) {
         setHoveredDate(null);
         return;
@@ -344,7 +371,9 @@ export const KLineChart: React.FC<KLineChartProps> = ({
       if (candlestickSeriesRef.current && srZonesPrimitiveRef.current) {
         try {
           candlestickSeriesRef.current.detachPrimitive(srZonesPrimitiveRef.current);
-        } catch (e) {}
+        } catch {
+          // ignore cleanup errors
+        }
       }
       srZonesPrimitiveRef.current = null;
       candlestickSeriesRef.current = null;
@@ -357,7 +386,9 @@ export const KLineChart: React.FC<KLineChartProps> = ({
       if (chartRef.current) {
         try {
           chartRef.current.remove();
-        } catch (e) {}
+        } catch {
+          // ignore cleanup errors
+        }
         chartRef.current = null;
       }
     };
@@ -411,7 +442,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     }
   }, [isDarkMode]);
 
-  // Update Data and Indicators (直接對現有 Series 呼叫 setData，讓 lightweight-charts 原生保留時間軸偏移與拖曳狀態)
+  // Effect A: 主圖 K 線資料與可視時間軸區間（僅在 data / 週期變更時更新，切副圖或開關指標不重灌主圖）
   useEffect(() => {
     const chart = chartRef.current;
     const candlestickSeries = candlestickSeriesRef.current;
@@ -434,9 +465,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     prevDatesRef.current = nextDates;
 
     isUpdatingSeriesRef.current = true;
-
     try {
-      // 1. 更新主圖 K 線 Series (Pane 0)
       candlestickSeries.setData(
         data.map((d) => ({
           time: d.date as Time,
@@ -447,27 +476,71 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         }))
       );
 
-      const closePrices = data.map((d) => d.close);
+      const syncedRange = syncController?.getCurrentRange(datasetKey);
+      const nextRange = computeNextVisibleRange({
+        change,
+        prevRange,
+        prevLength: prevDates.length,
+        nextLength: data.length,
+        initialVisibleBars,
+        containerWidth: chartContainerRef.current?.clientWidth || 1024,
+        syncedRange,
+      });
 
-      // 2. 更新 MA 均線指標 (關閉右側標籤與橫線，改由上方彩色圖例列顯示)
+      if (nextRange === 'keep') {
+        const curRange = chart.timeScale().getVisibleLogicalRange();
+        if (curRange) {
+          syncController?.setCurrentRange(curRange, datasetKey);
+        }
+      } else if (nextRange === 'fit') {
+        chart.timeScale().fitContent();
+        const curRange = chart.timeScale().getVisibleLogicalRange();
+        if (curRange) {
+          syncController?.setCurrentRange(curRange, datasetKey);
+        }
+        hasInitializedRangeRef.current = true;
+      } else {
+        chart.timeScale().setVisibleLogicalRange(nextRange as unknown as import('lightweight-charts').LogicalRange);
+        syncController?.setCurrentRange(nextRange, datasetKey);
+        hasInitializedRangeRef.current = true;
+      }
+    } catch (e) {
+      console.error('Error updating candlestick series:', e);
+    } finally {
+      isUpdatingSeriesRef.current = false;
+    }
+  }, [data, initialVisibleBars, syncController]);
+
+  // Effect B: 主圖疊加指標（MA 均線 / 布林通道 / 外投 FIFO 成本線）
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || data.length === 0) return;
+
+    isUpdatingSeriesRef.current = true;
+    try {
+      // 1. MA 均線指標
       if (indicators.ma) {
-        const periods = [5, 10, 20, 60];
+        const maArrays = [
+          computedIndicators.ma5,
+          computedIndicators.ma10,
+          computedIndicators.ma20,
+          computedIndicators.ma60,
+        ];
         const colors = ['#f59e0b', '#ec4899', '#8b5cf6', '#3b82f6'];
         if (maSeriesRefs.current.length === 0) {
-          maSeriesRefs.current = periods.map((_period, idx) =>
+          maSeriesRefs.current = colors.map((color) =>
             chart.addSeries(LineSeries, {
-              color: colors[idx],
+              color,
               lineWidth: 1,
               lastValueVisible: false,
               priceLineVisible: false,
             })
           );
         }
-        periods.forEach((period, idx) => {
+        maArrays.forEach((maValues, idx) => {
           const series = maSeriesRefs.current[idx];
           if (!series) return;
-          const maValues = SMA.calculate({ period, values: closePrices });
-          if (maValues && maValues.length > 0) {
+          if (maValues.length > 0) {
             const diff = data.length - maValues.length;
             series.setData(maValues.map((v, i) => ({ time: data[i + diff].date as Time, value: v })));
           } else {
@@ -478,15 +551,17 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         maSeriesRefs.current.forEach((s) => {
           try {
             chart.removeSeries(s);
-          } catch (e) {}
+          } catch {
+            // 忽略已移除 series
+          }
         });
         maSeriesRefs.current = [];
       }
 
-      // 3. 更新布林通道指標 (關閉右側標籤與橫線)
+      // 2. 布林通道指標
       if (indicators.bollinger) {
-        const bb = BollingerBands.calculate({ period: 20, stdDev: 2, values: closePrices });
-        if (bb && bb.length > 0) {
+        const bb = computedIndicators.bb;
+        if (bb.length > 0) {
           if (bbSeriesRefs.current.length === 0) {
             const u = chart.addSeries(LineSeries, {
               color: 'rgba(4, 111, 232, 0.35)',
@@ -518,12 +593,14 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         bbSeriesRefs.current.forEach((s) => {
           try {
             chart.removeSeries(s);
-          } catch (e) {}
+          } catch {
+            // 忽略已移除 series
+          }
         });
         bbSeriesRefs.current = [];
       }
 
-      // 4. 更新外投大戶成本均價線 (12 日短波段 + 60 日季成本，虛線呈現)
+      // 3. 外投大戶成本均價線 (12 日 / 60 日)
       if (indicators.instCost && institutional && institutional.length > 0) {
         if (instCostSeriesRefs.current.length === 0) {
           const line12 = chart.addSeries(LineSeries, {
@@ -560,17 +637,41 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         instCostSeriesRefs.current.forEach((s) => {
           try {
             chart.removeSeries(s);
-          } catch (e) {}
+          } catch {
+            // 忽略已移除 series
+          }
         });
         instCostSeriesRefs.current = [];
       }
+    } catch (e) {
+      console.error('Error updating overlay series:', e);
+    } finally {
+      isUpdatingSeriesRef.current = false;
+    }
+  }, [
+    data,
+    computedIndicators,
+    indicators.ma,
+    indicators.bollinger,
+    indicators.instCost,
+    institutional,
+    instCostSeriesData,
+  ]);
 
-      // 5. 更新獨立副圖窗格 (Pane 1)：支援 成交量 / 標準 MACD / 台灣標準 KD 切換
+  // Effect C: 獨立副圖窗格（Pane 1：成交量 / 標準 MACD / 台灣標準 KD）
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || data.length === 0) return;
+
+    isUpdatingSeriesRef.current = true;
+    try {
       if (activeSubPaneTypeRef.current !== subPane) {
         subPaneSeriesRefs.current.forEach((s) => {
           try {
             chart.removeSeries(s);
-          } catch (e) {}
+          } catch {
+            // 忽略已移除 series
+          }
         });
         subPaneSeriesRefs.current = [];
         activeSubPaneTypeRef.current = subPane;
@@ -630,18 +731,7 @@ export const KLineChart: React.FC<KLineChartProps> = ({
           subPaneSeriesRefs.current = [oscSeries, difSeries, deaSeries];
         }
 
-        const macdData =
-          closePrices.length >= 26
-            ? MACD.calculate({
-                values: closePrices,
-                fastPeriod: 12,
-                slowPeriod: 26,
-                signalPeriod: 9,
-                SimpleMAOscillator: false,
-                SimpleMASignal: false,
-              })
-            : [];
-
+        const macdData = computedIndicators.macd;
         if (macdData.length > 0) {
           const diff = data.length - macdData.length;
           subPaneSeriesRefs.current[0].setData(
@@ -725,7 +815,6 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         );
       }
 
-      // 統一主圖與副圖窗格高度比例及右軸對齊寬度
       const panes = chart.panes();
       if (panes.length > 1) {
         panes[0].setStretchFactor(0.72);
@@ -736,51 +825,23 @@ export const KLineChart: React.FC<KLineChartProps> = ({
           scaleMargins: { top: 0.12, bottom: 0.08 },
         });
       }
-
-      // 5. 依資料變動類型精準還原或設定可視區間（支援左滑載入歷史平移、盤中新增 K 棒保留歷史視角、切週期重置）
-      const syncedRange = syncController?.getCurrentRange(datasetKey);
-      const nextRange = computeNextVisibleRange({
-        change,
-        prevRange,
-        prevLength: prevDates.length,
-        nextLength: data.length,
-        initialVisibleBars,
-        containerWidth: chartContainerRef.current?.clientWidth || 1024,
-        syncedRange,
-      });
-
-      if (nextRange === 'keep') {
-        const curRange = chart.timeScale().getVisibleLogicalRange();
-        if (curRange) {
-          syncController?.setCurrentRange(curRange, datasetKey);
-        }
-      } else if (nextRange === 'fit') {
-        chart.timeScale().fitContent();
-        const curRange = chart.timeScale().getVisibleLogicalRange();
-        if (curRange) {
-          syncController?.setCurrentRange(curRange, datasetKey);
-        }
-        hasInitializedRangeRef.current = true;
-      } else {
-        chart.timeScale().setVisibleLogicalRange(nextRange as any);
-        syncController?.setCurrentRange(nextRange, datasetKey);
-        hasInitializedRangeRef.current = true;
-      }
-
-      // 6. 必須在所有 Series (均線/布林/外投成本/副圖) 都完成 setData、共用 timeScale 索引重算後再設定 Markers 與 S/R 區間，
-      //    否則從日K (2500根) 切月K (132根) 時，markers 會誤索引到舊的日K時間軸位置而消失！
-      if (markersPluginRef.current) {
-        markersPluginRef.current.setMarkers(markers && markers.length > 0 ? markers : []);
-      }
-      if (srZonesPrimitiveRef.current) {
-        srZonesPrimitiveRef.current.setZones(srZones);
-      }
     } catch (e) {
-      console.error('Error updating series:', e);
+      console.error('Error updating sub-pane series:', e);
     } finally {
       isUpdatingSeriesRef.current = false;
     }
-  }, [data, institutional, instCostSeriesData, kdSeriesData, srZones, subPane, isDarkMode, indicators.ma, indicators.bollinger, indicators.instCost, indicators.supportResistance, markers, initialVisibleBars, syncController]);
+  }, [data, computedIndicators, kdSeriesData, subPane, isDarkMode]);
+
+  // Effect D: 訊號標記與支撐壓力區間（在主圖與所有 Series 更新完時間軸後套用，開關不重灌 K 線）
+  useEffect(() => {
+    if (data.length === 0) return;
+    if (markersPluginRef.current) {
+      markersPluginRef.current.setMarkers(markers && markers.length > 0 ? markers : []);
+    }
+    if (srZonesPrimitiveRef.current) {
+      srZonesPrimitiveRef.current.setZones(srZones);
+    }
+  }, [data, markers, srZones]);
 
   const activeDate = hoveredDate || (data.length > 0 ? data[data.length - 1].date : null);
   const activeSnap = activeDate ? snapshotMap.get(activeDate) : null;

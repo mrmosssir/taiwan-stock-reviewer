@@ -87,7 +87,9 @@ export class ChartSyncController {
         if (id !== sourceId) {
           try {
             entry.chart.timeScale().setVisibleLogicalRange(this.currentRange);
-          } catch {}
+          } catch {
+            // 忽略已銷毀圖表
+          }
         }
       }
     } finally {
@@ -108,7 +110,9 @@ export class ChartSyncController {
           if (otherId !== entry.id) {
             try {
               otherEntry.chart.timeScale().setVisibleLogicalRange(range);
-            } catch {}
+            } catch {
+              // 忽略已銷毀圖表
+            }
           }
         }
       } finally {
@@ -149,7 +153,9 @@ export class ChartSyncController {
               if (series && val !== undefined && !Number.isNaN(val)) {
                 try {
                   otherEntry.chart.setCrosshairPosition(val, param.time, series);
-                } catch {}
+                } catch {
+                  // 忽略跨圖準心同步錯誤
+                }
               }
             }
           }
@@ -160,7 +166,9 @@ export class ChartSyncController {
               otherEntry.onHoverTimeChange?.(null);
               try {
                 otherEntry.chart.clearCrosshairPosition();
-              } catch {}
+              } catch {
+                // 忽略清除準心錯誤
+              }
             }
           }
         }
@@ -177,7 +185,9 @@ export class ChartSyncController {
       this.isSyncingRange = true;
       try {
         entry.chart.timeScale().setVisibleLogicalRange(this.currentRange);
-      } catch {} finally {
+      } catch {
+        // 忽略尚未初始化圖表
+      } finally {
         this.isSyncingRange = false;
       }
     }
@@ -185,10 +195,14 @@ export class ChartSyncController {
     return () => {
       try {
         entry.chart.timeScale().unsubscribeVisibleLogicalRangeChange(handleRangeChange);
-      } catch {}
+      } catch {
+        // 忽略退訂錯誤
+      }
       try {
         entry.chart.unsubscribeCrosshairMove(handleCrosshairMove);
-      } catch {}
+      } catch {
+        // 忽略退訂錯誤
+      }
       this.entries.delete(entry.id);
     };
   }

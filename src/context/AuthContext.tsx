@@ -14,6 +14,8 @@ import {
   subscribeAuthInvalid,
   type AuthInvalidReason,
 } from '../utils/authClient';
+import { clearPageCache } from '../utils/navigation';
+import { clearStockDirectoryCache } from '../utils/stockDirectory';
 
 export interface AuthUser {
   id: string;
@@ -43,6 +45,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [loginModalOpen, setLoginModalOpen] = useState(false);
 
   const handleSessionInvalid = useCallback((reason: AuthInvalidReason) => {
+    clearPageCache();
+    clearStockDirectoryCache();
     setUser(null);
     setAuthNotice(reason.message || '登入狀態已失效，請重新登入');
     if (reason.code === 'SESSION_KICKED') {
@@ -128,6 +132,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const logout = useCallback(async () => {
     const token = getAuthToken();
     clearAuthToken();
+    clearPageCache();
+    clearStockDirectoryCache();
     setUser(null);
     setAuthNotice(null);
     if (token) {
@@ -162,6 +168,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => {
   const ctx = useContext(AuthContext);
   if (!ctx) {

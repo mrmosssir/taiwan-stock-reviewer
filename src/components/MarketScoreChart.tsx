@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createChart, ColorType, BaselineSeries, LineStyle } from 'lightweight-charts';
-import type { IChartApi, ISeriesApi, Time } from 'lightweight-charts';
+import type { IChartApi, ISeriesApi, LogicalRange, Time } from 'lightweight-charts';
 import type { MarketDailyRecord } from '../api';
 import { type ChartSyncController, UNIFIED_PRICE_SCALE_WIDTH } from '../utils/chartSync';
 import {
@@ -33,30 +33,37 @@ export const MarketScoreChart: React.FC<MarketScoreChartProps> = ({
 
   const [hoveredData, setHoveredData] = useState<MarketDailyRecord | null>(null);
   const isDarkMode = useDarkMode();
+  const initialDarkModeRef = useRef(isDarkMode);
+  const syncControllerRef = useRef(syncController);
+
+  useEffect(() => {
+    syncControllerRef.current = syncController;
+  }, [syncController]);
 
   // 1. 建立常駐 Chart 與 Series 實例
   useEffect(() => {
     if (!chartContainerRef.current) return;
 
+    const dark = initialDarkModeRef.current;
     const chart = createChart(chartContainerRef.current, {
       layout: {
         background: { type: ColorType.Solid, color: 'transparent' },
-        textColor: isDarkMode ? '#9ca3af' : '#64748b',
+        textColor: dark ? '#9ca3af' : '#64748b',
       },
       width: chartContainerRef.current.clientWidth,
       height: 220,
       grid: {
-        vertLines: { color: isDarkMode ? '#1f2937' : '#f1f5f9' },
-        horzLines: { color: isDarkMode ? '#1f2937' : '#f1f5f9' },
+        vertLines: { color: dark ? '#1f2937' : '#f1f5f9' },
+        horzLines: { color: dark ? '#1f2937' : '#f1f5f9' },
       },
       timeScale: {
-        borderColor: isDarkMode ? '#374151' : '#e2e8f0',
+        borderColor: dark ? '#374151' : '#e2e8f0',
         timeVisible: true,
         fixRightEdge: true,
         rightOffset: 0,
       },
       rightPriceScale: {
-        borderColor: isDarkMode ? '#374151' : '#e2e8f0',
+        borderColor: dark ? '#374151' : '#e2e8f0',
         minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
         scaleMargins: {
           top: 0.1,
@@ -116,7 +123,7 @@ export const MarketScoreChart: React.FC<MarketScoreChartProps> = ({
 
     // 若未使用外部 syncController 時的本地 Crosshair 監聽
     chart.subscribeCrosshairMove((param) => {
-      if (syncController) return;
+      if (syncControllerRef.current) return;
       if (!param.time || !param.seriesData.get(series)) {
         setHoveredData(null);
         return;
@@ -137,7 +144,9 @@ export const MarketScoreChart: React.FC<MarketScoreChartProps> = ({
       if (chartRef.current) {
         try {
           chartRef.current.remove();
-        } catch {}
+        } catch {
+          // ignore cleanup errors
+        }
         chartRef.current = null;
       }
     };
@@ -236,7 +245,7 @@ export const MarketScoreChart: React.FC<MarketScoreChartProps> = ({
         }
         hasInitializedRangeRef.current = true;
       } else {
-        chart.timeScale().setVisibleLogicalRange(nextRange as any);
+        chart.timeScale().setVisibleLogicalRange(nextRange as LogicalRange);
         syncController?.setCurrentRange(nextRange, datasetKey);
         hasInitializedRangeRef.current = true;
       }

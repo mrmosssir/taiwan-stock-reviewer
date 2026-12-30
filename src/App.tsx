@@ -6,6 +6,9 @@ import { WatchlistProvider } from './context/WatchlistContext';
 import { LoginModal } from './components/LoginModal';
 import { WatchlistImportModal } from './components/WatchlistImportModal';
 
+const Rankings = lazy(() =>
+  import('./pages/Rankings').then((m) => ({ default: m.Rankings }))
+);
 const StockDetail = lazy(() =>
   import('./pages/StockDetail').then((m) => ({ default: m.StockDetail }))
 );
@@ -50,6 +53,14 @@ function App() {
           <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
               <Route path="/" element={<Home />} />
+              <Route
+                path="/rankings"
+                element={
+                  <RequireAuth>
+                    <Rankings />
+                  </RequireAuth>
+                }
+              />
               <Route
                 path="/market"
                 element={
