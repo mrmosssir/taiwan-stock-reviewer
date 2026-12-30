@@ -14,8 +14,14 @@ const FIXED_SOLAR_HOLIDAYS = new Set([
   '10-10', // 國慶日
 ]);
 
-// 當平日盤中第一次探測發現證交所回傳的報價日期仍停留在前一交易日，自動鎖定當日為休市日 (春節/連假/颱風假)
+// 當平日盤中開盤寬限期後，連續多次探測發現證交所回傳的報價日期仍停留在前一交易日，
+// 自動鎖定當日為休市日 (春節/連假/颱風假)
+const OPENING_GRACE_END_MINUTES = 9 * 60 + 20; // 09:20 前為剛開盤寬限期，不鎖定休市
+const HOLIDAY_LOCK_CONSECUTIVE_STALE = 2; // 09:20 後連續 2 次舊日期才鎖定休市
+
 let detectedHolidayDateStr: string | null = null;
+let consecutiveStaleCount = 0;
+let consecutiveStaleDateStr: string | null = null;
 
 export interface TaiwanDateTimeInfo {
   dateStr: string; // YYYY-MM-DD
@@ -45,10 +51,10 @@ export function getTaiwanDateTime(now: Date = new Date()): TaiwanDateTimeInfo {
   };
 }
 
-export function extractQuoteTaiwanDate(lastUpdated?: string): string {
-  if (!lastUpdated) return getTaiwanDateTime().dateStr;
+export function extractQuoteTaiwanDate(lastUpdated?: string): string | null {
+  if (!lastUpdated || !lastUpdated.trim()) return null;
   const parsed = new Date(lastUpdated);
-  if (Number.isNaN(parsed.getTime())) return getTaiwanDateTime().dateStr;
+  if (Number.isNaN(parsed.getTime())) return null;
   return getTaiwanDateTime(parsed).dateStr;
 }
 
@@ -56,19 +62,47 @@ export function markTodayAsMarketHoliday(dateStr?: string): void {
   detectedHolidayDateStr = dateStr || getTaiwanDateTime().dateStr;
 }
 
+export function resetDetectedHolidayForTest(): void {
+  detectedHolidayDateStr = null;
+  consecutiveStaleCount = 0;
+  consecutiveStaleDateStr = null;
+}
+
 /**
  * 檢查回傳的即時報價日期是否為今日；
- * 若在平日 09:05 後發現證交所報價日期仍停在過去日期，代表今日為國定假日或颱風假休市，自動鎖定休市不再輪詢
+ * - 若無有效時間戳，拒絕該筆報價但不鎖定休市
+ * - 09:00 ~ 09:20 剛開盤寬限期內收到舊日期，只略過該筆報價、不鎖定休市，讓後續輪詢持續重試
+ * - 09:20 之後連續 2 次收到舊日期，才確認今日為國定假日或颱風假並鎖定停止輪詢
  */
-export function verifyQuoteIsTodayOrLockHoliday(lastUpdated?: string): boolean {
-  if (!lastUpdated) return true;
-  const nowTw = getTaiwanDateTime();
+export function verifyQuoteIsTodayOrLockHoliday(
+  lastUpdated?: string,
+  now: Date = new Date()
+): boolean {
+  const nowTw = getTaiwanDateTime(now);
   const quoteDate = extractQuoteTaiwanDate(lastUpdated);
-  if (quoteDate < nowTw.dateStr && nowTw.timeInMinutes >= 9 * 60 + 2) {
-    markTodayAsMarketHoliday(nowTw.dateStr);
+  if (!quoteDate) {
     return false;
   }
-  return quoteDate === nowTw.dateStr;
+
+  if (quoteDate === nowTw.dateStr) {
+    consecutiveStaleCount = 0;
+    consecutiveStaleDateStr = null;
+    return true;
+  }
+
+  if (quoteDate < nowTw.dateStr && nowTw.timeInMinutes >= OPENING_GRACE_END_MINUTES) {
+    if (consecutiveStaleDateStr === nowTw.dateStr) {
+      consecutiveStaleCount += 1;
+    } else {
+      consecutiveStaleDateStr = nowTw.dateStr;
+      consecutiveStaleCount = 1;
+    }
+    if (consecutiveStaleCount >= HOLIDAY_LOCK_CONSECUTIVE_STALE) {
+      markTodayAsMarketHoliday(nowTw.dateStr);
+    }
+  }
+
+  return false;
 }
 
 export type MarketSessionType =

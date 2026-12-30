@@ -22,7 +22,7 @@ import { MarketInstChart } from '../components/MarketInstChart';
 import { MarketFuturesChart } from '../components/MarketFuturesChart';
 import { MarketMarginBalanceChart } from '../components/MarketMarginBalanceChart';
 import { MarketSectorFlow } from '../components/MarketSectorFlow';
-import { fetchMarketHistory, fetchMarketLatest, fetchQuote, fetchSectorFlow, fetchConceptFlow } from '../api';
+import { fetchMarketHistoryPage, fetchMarketLatest, fetchQuote, fetchSectorFlow, fetchConceptFlow } from '../api';
 import type { MarketDailyRecord, StockCandle, StockQuote, SectorFlowItem, ConceptFlowItem } from '../api';
 import { calculateMarketStrategySignals, type MarketStrategyMode } from '../utils/signals';
 import { aggregateMarketRecords } from '../utils/resample';
@@ -35,18 +35,34 @@ import {
 import { useSmartBack } from '../utils/navigation';
 
 /**
+ * 僅重算最新一根（盤中即時）的技術指標與多空分數，
+ * 保留前段歷史由後端以全量資料算好的精準 MA60 / MACD / Score，避免左滑載入更早歷史時出現接縫斷層
+ */
+function recalculateTailSignalOnly(records: MarketDailyRecord[]): MarketDailyRecord[] {
+  if (records.length === 0) return records;
+  const computed = calculateMarketSignals(records);
+  const lastIdx = records.length - 1;
+  const next = records.slice();
+  next[lastIdx] = computed[lastIdx];
+  return next;
+}
+
+/**
  * 將加權指數 (t00) 盤中即時報價合併至歷史大盤 K 線陣列，並重算即時技術指標與多空分數
  */
 function mergeIntradayMarketQuote(
   records: MarketDailyRecord[],
   quote: StockQuote | null
 ): MarketDailyRecord[] {
-  if (!quote || quote.lastPrice <= 0 || records.length === 0) {
+  if (!quote || quote.lastPrice <= 0 || quote.hasLiveTick === false || records.length === 0) {
     return records;
   }
 
-  const ts = quote.lastUpdated ? new Date(quote.lastUpdated).getTime() : Date.now();
-  const twDate = new Date((Number.isNaN(ts) ? Date.now() : ts) + 8 * 3600 * 1000);
+  const ts = quote.lastUpdated ? new Date(quote.lastUpdated).getTime() : NaN;
+  if (Number.isNaN(ts)) {
+    return records;
+  }
+  const twDate = new Date(ts + 8 * 3600 * 1000);
   const quoteDate = twDate.toISOString().split('T')[0];
 
   const next = [...records];
@@ -91,7 +107,7 @@ function mergeIntradayMarketQuote(
       tradeValue: newTradeValue,
       isIntraday: isStillIntraday,
     };
-    return calculateMarketSignals(next);
+    return recalculateTailSignalOnly(next);
   } else if (last.date < quoteDate) {
     const newChange =
       quote.change !== undefined && quote.change !== 0
@@ -129,7 +145,7 @@ function mergeIntradayMarketQuote(
     };
 
     next.push(intradayRecord);
-    return calculateMarketSignals(next);
+    return recalculateTailSignalOnly(next);
   }
 
   return records;
@@ -140,9 +156,11 @@ export const MarketOverview = () => {
   const [historyData, setHistoryData] = useState<MarketDailyRecord[]>([]);
   const [latestData, setLatestData] = useState<MarketDailyRecord | null>(null);
   const [intradayUpdatedAt, setIntradayUpdatedAt] = useState<string | null>(null);
+  const [isFetchingIntraday, setIsFetchingIntraday] = useState(false);
   const [timeframe, setTimeframe] = useState<'D' | 'W' | 'M'>('D');
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [hasMoreHistory, setHasMoreHistory] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | 'score' | 'inst' | 'futures' | 'margin' | 'sector'>('all');
   const [sectorFlowDate, setSectorFlowDate] = useState<string>('');
   const [sectorFlowList, setSectorFlowList] = useState<SectorFlowItem[]>([]);
@@ -159,6 +177,11 @@ export const MarketOverview = () => {
   const oldestDateRef = useRef<string | null>(null);
   const hasMoreRef = useRef<boolean>(true);
   const isLoadingMoreRef = useRef<boolean>(false);
+  const loadRequestIdRef = useRef<number>(0);
+  const intradayAbortRef = useRef<AbortController | null>(null);
+
+  // 多圖表時間軸與十字準心同步控制器 (確保 K 線、多空分數、法人、期貨、融資券同步滾動與對齊)
+  const syncController = useMemo(() => new ChartSyncController(), []);
 
   const formatQuoteTime = (isoStr?: string) => {
     const d = isoStr ? new Date(isoStr) : new Date();
@@ -202,82 +225,21 @@ export const MarketOverview = () => {
     [loadSectorFlowData]
   );
 
-  const loadData = async () => {
-    setIsLoading(true);
-    loadConceptFlowData(false);
-    try {
-      const sessionInfo = getTaiwanMarketSession();
-
-      // 先抓取資料庫已結算的大盤歷史與最新紀錄
-      const [history, latest] = await Promise.all([
-        fetchMarketHistory(720),
-        fetchMarketLatest(),
-      ]);
-      const baseHistory = calculateMarketSignals(history);
-      const lastDbRecord =
-        baseHistory.length > 0 ? baseHistory[baseHistory.length - 1] : null;
-
-      // 判斷資料庫是否已經有今日 (todayStr) 的正式盤後結算資料
-      const hasTodaySettledInDb = Boolean(
-        lastDbRecord &&
-          lastDbRecord.date === sessionInfo.todayStr &&
-          (lastDbRecord.foreignNet !== 0 || lastDbRecord.foreignFuturesOI !== 0)
-      );
-
-      // 只有在「平日 09:00 ~ 15:59 (盤中或 16:00 入庫前)」且「資料庫尚無今日盤後結算資料」時，才去打即時報價 API！
-      // 週六日、國定假日、早上 09:00 前、以及下午 16:00 之後，皆完全不打 fetchQuote('t00')
-      let t00Quote: StockQuote | null = null;
-      if (sessionInfo.shouldFetchMarketInitialQuote && !hasTodaySettledInDb) {
-        t00Quote = await fetchQuote('t00').catch(() => null);
-        // 若平日盤中回傳的報價日期仍停留在過去日期，代表今日為國定假日或颱風假休市，自動鎖定休市
-        if (t00Quote && !verifyQuoteIsTodayOrLockHoliday(t00Quote.lastUpdated)) {
-          t00Quote = null;
-        }
-      }
-
-      const mergedHistory = t00Quote
-        ? mergeIntradayMarketQuote(baseHistory, t00Quote)
-        : baseHistory;
-
-      setHistoryData(mergedHistory);
-      oldestDateRef.current = mergedHistory.length > 0 ? mergedHistory[0].date : null;
-      hasMoreRef.current = history.length >= 720;
-
-      if (t00Quote && t00Quote.lastPrice > 0) {
-        setIntradayUpdatedAt(formatQuoteTime(t00Quote.lastUpdated));
-      } else {
-        setIntradayUpdatedAt(null);
-      }
-
-      const newestRecord = mergedHistory.length > 0 ? mergedHistory[mergedHistory.length - 1] : null;
-      setLatestData(
-        newestRecord && (!latest || newestRecord.date >= latest.date) ? newestRecord : latest
-      );
-    } catch (e) {
-      console.error('Failed to load market data:', e);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  // 僅在「開盤日盤中 (週一至週五 09:00 ~ 13:35，非國定假日)」每 15 秒輪詢加權指數 (t00)；
-  // 收盤後 (13:36 起)、下午 16:00 後、週末六日與國定假日皆完全不發送輪詢請求
-  useEffect(() => {
-    const intervalId = setInterval(async () => {
-      const sessionInfo = getTaiwanMarketSession();
-      if (!sessionInfo.shouldPollRealtime) {
-        return;
-      }
-
+  const applyIntradayQuoteInBackground = useCallback(
+    async (requestId: number, todayStr: string) => {
+      intradayAbortRef.current?.abort();
+      const controller = new AbortController();
+      intradayAbortRef.current = controller;
+      setIsFetchingIntraday(true);
       try {
-        const t00Quote = await fetchQuote('t00');
-        if (!t00Quote || t00Quote.lastPrice <= 0) return;
+        const t00Quote = await fetchQuote('t00', {
+          timeoutMs: 6000,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || loadRequestIdRef.current !== requestId) return;
+        if (!t00Quote || t00Quote.lastPrice <= 0 || t00Quote.hasLiveTick === false) return;
 
-        // 若證交所回傳報價日期並非今日，代表今日為國定假日/颱風假休市，自動鎖定休市並停止後續輪詢
+        // 09:00 ~ 09:20 寬限期內若收到舊日期僅略過不鎖休市；09:20 後連續 2 次舊日期才鎖定休市
         if (!verifyQuoteIsTodayOrLockHoliday(t00Quote.lastUpdated)) {
           setIntradayUpdatedAt(null);
           return;
@@ -289,50 +251,144 @@ export const MarketOverview = () => {
           const last = prev[prev.length - 1];
           // 若資料庫已經有今日盤後籌碼，不再以即時報價覆蓋
           if (
-            last.date === sessionInfo.todayStr &&
+            last.date === todayStr &&
             !last.isIntraday &&
             (last.foreignNet !== 0 || last.foreignFuturesOI !== 0)
           ) {
             return prev;
           }
           const updated = mergeIntradayMarketQuote(prev, t00Quote);
-          if (updated !== prev && updated.length > 0) {
-            setLatestData(updated[updated.length - 1]);
-          }
           return updated;
         });
-      } catch (err) {
-        // 網路瞬斷時靜默忽略
+      } catch {
+        // 剛開盤 API 逾時或暫時抓不到時不阻塞畫面，靜默等待下一次輪詢
+      } finally {
+        if (loadRequestIdRef.current === requestId) {
+          setIsFetchingIntraday(false);
+        }
       }
+    },
+    []
+  );
+
+  const loadData = useCallback(async () => {
+    const requestId = ++loadRequestIdRef.current;
+    intradayAbortRef.current?.abort();
+    setIsLoading(true);
+    setIsFetchingIntraday(false);
+    setIntradayUpdatedAt(null);
+    loadConceptFlowData(false);
+    try {
+      const sessionInfo = getTaiwanMarketSession();
+
+      // 第一階段：只抓資料庫已結算的大盤歷史與最新紀錄，立刻渲染圖表（不被即時報價卡住 loading）
+      const [historyPage, latest] = await Promise.all([
+        fetchMarketHistoryPage(720),
+        fetchMarketLatest(),
+      ]);
+      if (loadRequestIdRef.current !== requestId) return;
+
+      // 後端 /api/market/history 已用完整歷史算好所有均線與多空分數，直接保留避免前 60 天冷啟動斷層
+      const history = historyPage.data;
+      const baseHistory =
+        history.length > 0 && history[0].ma60 !== undefined
+          ? history
+          : calculateMarketSignals(history);
+
+      const lastDbRecord =
+        baseHistory.length > 0 ? baseHistory[baseHistory.length - 1] : null;
+
+      // 判斷資料庫是否已經有今日 (todayStr) 的正式盤後結算資料
+      const hasTodaySettledInDb = Boolean(
+        lastDbRecord &&
+          lastDbRecord.date === sessionInfo.todayStr &&
+          (lastDbRecord.foreignNet !== 0 || lastDbRecord.foreignFuturesOI !== 0)
+      );
+
+      syncController.setCurrentRange(null);
+      setHistoryData(baseHistory);
+      oldestDateRef.current = baseHistory.length > 0 ? baseHistory[0].date : null;
+      hasMoreRef.current = historyPage.hasMore;
+      setHasMoreHistory(historyPage.hasMore);
+      syncController.setHasMore(historyPage.hasMore);
+
+      const newestRecord = baseHistory.length > 0 ? baseHistory[baseHistory.length - 1] : null;
+      setLatestData(
+        newestRecord && (!latest || newestRecord.date >= latest.date) ? newestRecord : latest
+      );
+
+      // 先結束主畫面 loading，讓使用者立刻看到歷史 K 線與指標
+      setIsLoading(false);
+
+      // 第二階段：僅在平日 09:00 ~ 15:59 且資料庫尚無今日盤後結算時，在背景非同步抓即時報價並無縫併入
+      if (sessionInfo.shouldFetchMarketInitialQuote && !hasTodaySettledInDb && baseHistory.length > 0) {
+        void applyIntradayQuoteInBackground(requestId, sessionInfo.todayStr);
+      }
+    } catch (e) {
+      console.error('Failed to load market data:', e);
+      if (loadRequestIdRef.current === requestId) {
+        setIsLoading(false);
+      }
+    }
+  }, [applyIntradayQuoteInBackground, loadConceptFlowData, syncController]);
+
+  useEffect(() => {
+    loadData();
+    return () => {
+      intradayAbortRef.current?.abort();
+    };
+  }, [loadData]);
+
+  // 僅在「開盤日盤中 (週一至週五 09:00 ~ 13:35，非國定假日)」每 15 秒輪詢加權指數 (t00)；
+  // 收盤後 (13:36 起)、下午 16:00 後、週末六日與國定假日皆完全不發送輪詢請求
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      const sessionInfo = getTaiwanMarketSession();
+      if (!sessionInfo.shouldPollRealtime) {
+        return;
+      }
+      void applyIntradayQuoteInBackground(loadRequestIdRef.current, sessionInfo.todayStr);
     }, 15000);
 
     return () => clearInterval(intervalId);
-  }, []);
+  }, [applyIntradayQuoteInBackground]);
 
   // 當使用者在 K 線圖往左滑動超過已載入的邊界時，自動向 API 請求更早的資料
   const handleLoadMoreHistory = useCallback(async () => {
     if (isLoadingMoreRef.current || !hasMoreRef.current || !oldestDateRef.current) return;
     isLoadingMoreRef.current = true;
     setIsLoadingMore(true);
+    const requestId = loadRequestIdRef.current;
     try {
-      const olderRecords = await fetchMarketHistory(480, oldestDateRef.current);
+      const page = await fetchMarketHistoryPage(480, oldestDateRef.current);
+      if (loadRequestIdRef.current !== requestId) return;
+
+      const olderRecords = page.data;
       if (olderRecords.length === 0) {
         hasMoreRef.current = false;
+        setHasMoreHistory(false);
+        syncController.setHasMore(false);
         return;
       }
-      if (olderRecords.length < 480) {
+      if (!page.hasMore) {
         hasMoreRef.current = false;
+        setHasMoreHistory(false);
+        syncController.setHasMore(false);
+      }
+      const nextOldest = olderRecords[0]?.date;
+      if (nextOldest && (!oldestDateRef.current || nextOldest < oldestDateRef.current)) {
+        oldestDateRef.current = nextOldest;
       }
       setHistoryData((prev) => {
         const existingDates = new Set(prev.map((d) => d.date));
         const uniqueOlder = olderRecords.filter((d) => !existingDates.has(d.date));
         if (uniqueOlder.length === 0) {
           hasMoreRef.current = false;
+          setHasMoreHistory(false);
+          syncController.setHasMore(false);
           return prev;
         }
-        const merged = [...uniqueOlder, ...prev].sort((a, b) => a.date.localeCompare(b.date));
-        oldestDateRef.current = merged[0].date;
-        return merged;
+        return [...uniqueOlder, ...prev].sort((a, b) => a.date.localeCompare(b.date));
       });
     } catch (e) {
       console.error('Failed to load older market history:', e);
@@ -340,10 +396,7 @@ export const MarketOverview = () => {
       isLoadingMoreRef.current = false;
       setIsLoadingMore(false);
     }
-  }, []);
-
-  // 多圖表時間軸與十字準心同步控制器 (確保 K 線、多空分數、法人、期貨、融資券同步滾動與對齊)
-  const syncController = useMemo(() => new ChartSyncController(), []);
+  }, [syncController]);
 
   useEffect(() => {
     syncController.setOnLoadMore(handleLoadMoreHistory);
@@ -480,12 +533,17 @@ export const MarketOverview = () => {
                   <span className={`px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-xs font-bold tracking-wide uppercase shadow-xs ${getStatusColor(current.status)}`}>
                     {current.statusText}
                   </span>
-                  {intradayUpdatedAt && (
+                  {intradayUpdatedAt ? (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
                       <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                       {current.isIntraday ? '盤中即時試算中' : '即時報價已連線'} ({intradayUpdatedAt})
                     </span>
-                  )}
+                  ) : isFetchingIntraday ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:py-1 rounded-full text-xs font-medium bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60">
+                      <RefreshCw size={12} className="animate-spin" />
+                      同步盤中報價中...
+                    </span>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <span className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white">
@@ -748,7 +806,7 @@ export const MarketOverview = () => {
           </div>
 
           {/* K 線視野與動態歷史載入狀態 */}
-          <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
             {isLoadingMore && (
               <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400 font-medium">
                 <RefreshCw size={12} className="animate-spin" />
@@ -757,11 +815,24 @@ export const MarketOverview = () => {
             )}
             {activeMarketData.length > 0 && (
               <span>
-                {timeframe === 'D' ? '預設顯示近半年 K 線 · 往左滑動可看更早歷史' : '往左滑動可載入更早歷史'}（已載入{' '}
-                <strong className="text-gray-700 dark:text-gray-300">{activeMarketData[0].date}</strong> ~{' '}
+                {hasMoreHistory
+                  ? timeframe === 'D'
+                    ? '預設顯示近半年 K 線 · 往左滑動可看更早歷史'
+                    : '往左滑動可載入更早歷史'
+                  : '已載入全部歷史資料'}
+                （<strong className="text-gray-700 dark:text-gray-300">{activeMarketData[0].date}</strong> ~{' '}
                 <strong className="text-gray-700 dark:text-gray-300">{activeMarketData[activeMarketData.length - 1].date}</strong>，共{' '}
                 {activeMarketData.length} {timeframe === 'D' ? '日' : timeframe === 'W' ? '週' : '月'}）
               </span>
+            )}
+            {hasMoreHistory && !isLoadingMore && activeMarketData.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleLoadMoreHistory()}
+                className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 font-medium transition-colors cursor-pointer"
+              >
+                載入更早歷史
+              </button>
             )}
           </div>
         </div>
@@ -902,7 +973,6 @@ export const MarketOverview = () => {
                 markers={visibleMarkers}
                 indicators={{ ma: true, bollinger: false, macd: false, kd: false, supportResistance: showSRZones }}
                 initialVisibleBars={initialVisibleBars}
-                onLoadMore={handleLoadMoreHistory}
                 syncController={syncController}
                 syncId="market-kline"
                 volumeMode="value"

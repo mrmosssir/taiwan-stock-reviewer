@@ -11,6 +11,11 @@ import type { IChartApi, ISeriesApi, Time, SeriesMarker, ISeriesMarkersPluginApi
 import type { StockCandle, InstitutionalData } from '../api';
 import { SMA, BollingerBands, MACD } from 'technicalindicators';
 import { type ChartSyncController, UNIFIED_PRICE_SCALE_WIDTH } from '../utils/chartSync';
+import {
+  buildChartDatasetKey,
+  classifyChartDatasetChange,
+  computeNextVisibleRange,
+} from '../utils/chartViewport';
 import { computeRollingInstFifoSeries } from '../core/instFifo';
 import { computeSupportResistanceZones } from '../utils/supportResistance';
 import { SRZonesPrimitive } from '../utils/srZonesPrimitive';
@@ -110,9 +115,8 @@ export const KLineChart: React.FC<KLineChartProps> = ({
   const dataMapRef = useRef<Map<string, StockCandle>>(new Map());
   const isLoadingMoreRef = useRef(false);
   const onLoadMoreRef = useRef(onLoadMore);
-  const prevDataLenRef = useRef<number>(0);
-  const prevFirstDateRef = useRef<string>('');
-  const prevLastDateRef = useRef<string>('');
+  const syncControllerRef = useRef(syncController);
+  const prevDatesRef = useRef<string[]>([]);
   const hasInitializedRangeRef = useRef<boolean>(false);
   const isUpdatingSeriesRef = useRef<boolean>(false);
 
@@ -122,6 +126,10 @@ export const KLineChart: React.FC<KLineChartProps> = ({
   useEffect(() => {
     onLoadMoreRef.current = onLoadMore;
   }, [onLoadMore]);
+
+  useEffect(() => {
+    syncControllerRef.current = syncController;
+  }, [syncController]);
 
   const internalDarkMode = useDarkMode();
 
@@ -266,8 +274,8 @@ export const KLineChart: React.FC<KLineChartProps> = ({
       timeScale: {
         borderColor: isDarkMode ? '#374151' : '#e2e8f0',
         timeVisible: true,
-        fixRightEdge: false,
-        rightOffset: 3,
+        fixRightEdge: true,
+        rightOffset: 0,
       },
       rightPriceScale: {
         borderColor: isDarkMode ? '#374151' : '#e2e8f0',
@@ -310,7 +318,8 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     });
 
     chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
-      if (isUpdatingSeriesRef.current || !range) return;
+      // 當使用外部 syncController 時，統一由 syncController 觸發 onLoadMore 避免重複請求
+      if (syncControllerRef.current || isUpdatingSeriesRef.current || !range) return;
       if (range.from <= 10 && !isLoadingMoreRef.current && onLoadMoreRef.current) {
         isLoadingMoreRef.current = true;
         Promise.resolve(onLoadMoreRef.current()).finally(() => {
@@ -386,8 +395,6 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         },
         timeScale: {
           borderColor: isDarkMode ? '#374151' : '#e2e8f0',
-          fixRightEdge: true,
-          rightOffset: 0,
         },
         rightPriceScale: {
           borderColor: isDarkMode ? '#374151' : '#e2e8f0',
@@ -416,20 +423,15 @@ export const KLineChart: React.FC<KLineChartProps> = ({
     }
     dataMapRef.current = map;
 
-    const prevLen = prevDataLenRef.current;
-    const prevFirst = prevFirstDateRef.current;
-    const prevLast = prevLastDateRef.current;
-    const curFirst = data[0].date;
-    const curLast = data[data.length - 1].date;
-    const datasetKey = `${curFirst}_${curLast}_${data.length}`;
+    const nextDates = data.map((d) => d.date);
+    const prevDates = prevDatesRef.current;
+    const datasetKey = buildChartDatasetKey(nextDates);
+    const change = classifyChartDatasetChange(prevDates, nextDates, hasInitializedRangeRef.current);
+    const prevRange = hasInitializedRangeRef.current
+      ? chart.timeScale().getVisibleLogicalRange()
+      : null;
 
-    const isInitialLoad = prevLen === 0 || !hasInitializedRangeRef.current;
-    const isPrepended = prevLen > 0 && data.length > prevLen && curFirst < prevFirst && curLast === prevLast;
-    const isSameDataset = prevLen > 0 && data.length === prevLen && curFirst === prevFirst && curLast === prevLast;
-
-    prevDataLenRef.current = data.length;
-    prevFirstDateRef.current = curFirst;
-    prevLastDateRef.current = curLast;
+    prevDatesRef.current = nextDates;
 
     isUpdatingSeriesRef.current = true;
 
@@ -735,42 +737,34 @@ export const KLineChart: React.FC<KLineChartProps> = ({
         });
       }
 
-      // 5. 僅在初次載入或切換不同標的/週期時設定預設可視區間
-      if (isInitialLoad || (!isPrepended && !isSameDataset)) {
-        const syncedRange = syncController?.getCurrentRange(datasetKey);
-        if (syncedRange) {
-          chart.timeScale().setVisibleLogicalRange(syncedRange);
-          hasInitializedRangeRef.current = true;
-        } else if (initialVisibleBars && data.length > initialVisibleBars) {
-          const isNarrow = (chartContainerRef.current?.clientWidth || 1024) < 640;
-          const effectiveBars = isNarrow ? Math.min(initialVisibleBars, 55) : initialVisibleBars;
-          const targetRange = {
-            from: data.length - effectiveBars,
-            to: data.length + 2,
-          };
-          chart.timeScale().setVisibleLogicalRange(targetRange);
-          syncController?.setCurrentRange(targetRange, datasetKey);
-          hasInitializedRangeRef.current = true;
-        } else if (!onLoadMore || data.length < 200) {
-          chart.timeScale().fitContent();
-          const curRange = chart.timeScale().getVisibleLogicalRange();
-          if (curRange) {
-            syncController?.setCurrentRange(curRange, datasetKey);
-          }
-          hasInitializedRangeRef.current = true;
-        } else {
-          chart.timeScale().scrollToPosition(0, false);
-          const curRange = chart.timeScale().getVisibleLogicalRange();
-          if (curRange) {
-            syncController?.setCurrentRange(curRange, datasetKey);
-          }
-          hasInitializedRangeRef.current = true;
+      // 5. 依資料變動類型精準還原或設定可視區間（支援左滑載入歷史平移、盤中新增 K 棒保留歷史視角、切週期重置）
+      const syncedRange = syncController?.getCurrentRange(datasetKey);
+      const nextRange = computeNextVisibleRange({
+        change,
+        prevRange,
+        prevLength: prevDates.length,
+        nextLength: data.length,
+        initialVisibleBars,
+        containerWidth: chartContainerRef.current?.clientWidth || 1024,
+        syncedRange,
+      });
+
+      if (nextRange === 'keep') {
+        const curRange = chart.timeScale().getVisibleLogicalRange();
+        if (curRange) {
+          syncController?.setCurrentRange(curRange, datasetKey);
         }
-      } else if (isPrepended) {
-        const shiftedRange = chart.timeScale().getVisibleLogicalRange();
-        if (shiftedRange) {
-          syncController?.setCurrentRange(shiftedRange, datasetKey);
+      } else if (nextRange === 'fit') {
+        chart.timeScale().fitContent();
+        const curRange = chart.timeScale().getVisibleLogicalRange();
+        if (curRange) {
+          syncController?.setCurrentRange(curRange, datasetKey);
         }
+        hasInitializedRangeRef.current = true;
+      } else {
+        chart.timeScale().setVisibleLogicalRange(nextRange as any);
+        syncController?.setCurrentRange(nextRange, datasetKey);
+        hasInitializedRangeRef.current = true;
       }
 
       // 6. 必須在所有 Series (均線/布林/外投成本/副圖) 都完成 setData、共用 timeScale 索引重算後再設定 Markers 與 S/R 區間，

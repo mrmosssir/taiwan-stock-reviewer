@@ -31,6 +31,7 @@ export class ChartSyncController {
   private datasetKey: string = '';
   private onLoadMore?: () => void;
   private isLoadingMore = false;
+  private hasMoreHistory = true;
 
   constructor(onLoadMore?: () => void) {
     this.onLoadMore = onLoadMore;
@@ -38,6 +39,17 @@ export class ChartSyncController {
 
   public setOnLoadMore(fn?: () => void) {
     this.onLoadMore = fn;
+  }
+
+  public setHasMore(hasMore: boolean) {
+    this.hasMoreHistory = hasMore;
+  }
+
+  private isAnyChartUpdating(): boolean {
+    for (const entry of this.entries.values()) {
+      if (entry.isUpdatingSeries?.()) return true;
+    }
+    return false;
   }
 
   public getCurrentRange(forDatasetKey?: string): LogicalRange | null {
@@ -87,7 +99,7 @@ export class ChartSyncController {
     this.entries.set(entry.id, entry);
 
     const handleRangeChange = (range: LogicalRange | null) => {
-      if (!range || this.isSyncingRange || entry.isUpdatingSeries?.()) return;
+      if (!range || this.isSyncingRange || this.isAnyChartUpdating()) return;
 
       this.isSyncingRange = true;
       this.currentRange = range;
@@ -103,8 +115,8 @@ export class ChartSyncController {
         this.isSyncingRange = false;
       }
 
-      // 任一圖表滑動接近最左緣時，自動觸發載入更早歷史資料
-      if (range.from <= 10 && !this.isLoadingMore && this.onLoadMore) {
+      // 任一圖表滑動接近最左緣時，自動觸發載入更早歷史資料（已全數載完時不再觸發）
+      if (range.from <= 10 && this.hasMoreHistory && !this.isLoadingMore && this.onLoadMore) {
         this.isLoadingMore = true;
         Promise.resolve(this.onLoadMore()).finally(() => {
           setTimeout(() => {

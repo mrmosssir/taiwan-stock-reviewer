@@ -3,6 +3,11 @@ import { createChart, ColorType, BaselineSeries, LineStyle } from 'lightweight-c
 import type { IChartApi, ISeriesApi, Time } from 'lightweight-charts';
 import type { MarketDailyRecord } from '../api';
 import { type ChartSyncController, UNIFIED_PRICE_SCALE_WIDTH } from '../utils/chartSync';
+import {
+  buildChartDatasetKey,
+  classifyChartDatasetChange,
+  computeNextVisibleRange,
+} from '../utils/chartViewport';
 import { useDarkMode } from '../hooks/useDarkMode';
 
 interface MarketFuturesChartProps {
@@ -35,9 +40,7 @@ export const MarketFuturesChart: React.FC<MarketFuturesChartProps> = ({
   const seriesRef = useRef<ISeriesApi<'Baseline'> | null>(null);
   const dataMapRef = useRef<Map<string, MarketDailyRecord>>(new Map());
   const selectedIdentityRef = useRef<FuturesIdentity>('foreign');
-  const prevDataLenRef = useRef<number>(0);
-  const prevFirstDateRef = useRef<string>('');
-  const prevLastDateRef = useRef<string>('');
+  const prevDatesRef = useRef<string[]>([]);
   const hasInitializedRangeRef = useRef<boolean>(false);
   const isUpdatingSeriesRef = useRef<boolean>(false);
 
@@ -179,8 +182,6 @@ export const MarketFuturesChart: React.FC<MarketFuturesChartProps> = ({
         },
         timeScale: {
           borderColor: isDarkMode ? '#374151' : '#e2e8f0',
-          fixRightEdge: true,
-          rightOffset: 0,
         },
         rightPriceScale: {
           borderColor: isDarkMode ? '#374151' : '#e2e8f0',
@@ -202,20 +203,15 @@ export const MarketFuturesChart: React.FC<MarketFuturesChartProps> = ({
     }
     dataMapRef.current = map;
 
-    const prevLen = prevDataLenRef.current;
-    const prevFirst = prevFirstDateRef.current;
-    const prevLast = prevLastDateRef.current;
-    const curFirst = data[0].date;
-    const curLast = data[data.length - 1].date;
-    const datasetKey = `${curFirst}_${curLast}_${data.length}`;
+    const nextDates = data.map((d) => d.date);
+    const prevDates = prevDatesRef.current;
+    const datasetKey = buildChartDatasetKey(nextDates);
+    const change = classifyChartDatasetChange(prevDates, nextDates, hasInitializedRangeRef.current);
+    const prevRange = hasInitializedRangeRef.current
+      ? chart.timeScale().getVisibleLogicalRange()
+      : null;
 
-    const isInitialLoad = prevLen === 0 || !hasInitializedRangeRef.current;
-    const isPrepended = prevLen > 0 && data.length > prevLen && curFirst < prevFirst && curLast === prevLast;
-    const isSameDataset = prevLen > 0 && data.length === prevLen && curFirst === prevFirst && curLast === prevLast;
-
-    prevDataLenRef.current = data.length;
-    prevFirstDateRef.current = curFirst;
-    prevLastDateRef.current = curLast;
+    prevDatesRef.current = nextDates;
 
     isUpdatingSeriesRef.current = true;
     try {
@@ -226,32 +222,33 @@ export const MarketFuturesChart: React.FC<MarketFuturesChartProps> = ({
 
       series.setData(formatted);
 
-      if (isInitialLoad || (!isPrepended && !isSameDataset)) {
-        const syncedRange = syncController?.getCurrentRange(datasetKey);
-        if (syncedRange) {
-          chart.timeScale().setVisibleLogicalRange(syncedRange);
-          hasInitializedRangeRef.current = true;
-        } else if (data.length > initialVisibleBars) {
-          const targetRange = {
-            from: data.length - initialVisibleBars,
-            to: data.length - 1,
-          };
-          chart.timeScale().setVisibleLogicalRange(targetRange);
-          syncController?.setCurrentRange(targetRange, datasetKey);
-          hasInitializedRangeRef.current = true;
-        } else {
-          chart.timeScale().fitContent();
-          const curRange = chart.timeScale().getVisibleLogicalRange();
-          if (curRange) {
-            syncController?.setCurrentRange(curRange, datasetKey);
-          }
-          hasInitializedRangeRef.current = true;
+      const syncedRange = syncController?.getCurrentRange(datasetKey);
+      const nextRange = computeNextVisibleRange({
+        change,
+        prevRange,
+        prevLength: prevDates.length,
+        nextLength: data.length,
+        initialVisibleBars,
+        containerWidth: chartContainerRef.current?.clientWidth || 1024,
+        syncedRange,
+      });
+
+      if (nextRange === 'keep') {
+        const curRange = chart.timeScale().getVisibleLogicalRange();
+        if (curRange) {
+          syncController?.setCurrentRange(curRange, datasetKey);
         }
-      } else if (isPrepended) {
-        const shiftedRange = chart.timeScale().getVisibleLogicalRange();
-        if (shiftedRange) {
-          syncController?.setCurrentRange(shiftedRange, datasetKey);
+      } else if (nextRange === 'fit') {
+        chart.timeScale().fitContent();
+        const curRange = chart.timeScale().getVisibleLogicalRange();
+        if (curRange) {
+          syncController?.setCurrentRange(curRange, datasetKey);
         }
+        hasInitializedRangeRef.current = true;
+      } else {
+        chart.timeScale().setVisibleLogicalRange(nextRange as any);
+        syncController?.setCurrentRange(nextRange, datasetKey);
+        hasInitializedRangeRef.current = true;
       }
     } finally {
       isUpdatingSeriesRef.current = false;

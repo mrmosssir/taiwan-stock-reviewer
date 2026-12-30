@@ -83,6 +83,7 @@ export interface StockQuote {
   high: number;
   low: number;
   volume: number;
+  hasLiveTick?: boolean;
   lastUpdated: string;
 }
 
@@ -257,29 +258,55 @@ export const fetchTickers = async (symbols: string[]): Promise<Record<string, St
   }
 };
 
-export const fetchQuote = async (symbol: string): Promise<StockQuote> => {
-  // 透過 Cloudflare Worker 代理打證交所 API (由後端負責清洗資料與格式化)
+export const fetchQuote = async (
+  symbol: string,
+  options?: { timeoutMs?: number; signal?: AbortSignal }
+): Promise<StockQuote> => {
+  // 透過 Cloudflare Worker 代理打證交所 API (由後端負責清洗資料與格式化)，並加上逾時保護
   const fetchUrl = `${CLOUD_PROXY_QUOTE_URL}?symbol=${symbol}`;
-  const response = await workerFetch(fetchUrl);
-  const result = await response.json();
+  const timeoutMs = options?.timeoutMs ?? 6000;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (!result.success || !result.data || result.data.length === 0) {
-    throw new Error('No quote data found from MIS API');
+  const onExternalAbort = () => controller.abort();
+  if (options?.signal) {
+    if (options.signal.aborted) {
+      clearTimeout(timeoutId);
+      controller.abort();
+    } else {
+      options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
   }
 
-  const data = result.data[0];
+  try {
+    const response = await workerFetch(fetchUrl, { signal: controller.signal });
+    if (!response.ok) {
+      throw new Error(`Realtime quote API returned HTTP ${response.status}`);
+    }
+    const result = await response.json();
 
-  return {
-    symbol: data.symbol,
-    lastPrice: data.lastPrice,
-    change: data.change,
-    changePercent: data.changePercent,
-    open: data.open,
-    high: data.high,
-    low: data.low,
-    volume: data.volume,
-    lastUpdated: data.lastUpdated,
-  };
+    if (!result.success || !result.data || result.data.length === 0) {
+      throw new Error('No quote data found from MIS API');
+    }
+
+    const data = result.data[0];
+
+    return {
+      symbol: data.symbol,
+      lastPrice: data.lastPrice,
+      change: data.change,
+      changePercent: data.changePercent,
+      open: data.open,
+      high: data.high,
+      low: data.low,
+      volume: data.volume,
+      hasLiveTick: data.hasLiveTick,
+      lastUpdated: data.lastUpdated,
+    };
+  } finally {
+    clearTimeout(timeoutId);
+    options?.signal?.removeEventListener('abort', onExternalAbort);
+  }
 };
 
 // --- FinMind API Section ---
@@ -1104,10 +1131,16 @@ export const fetchMarketLatest = async (): Promise<MarketDailyRecord | null> => 
   }
 };
 
-export const fetchMarketHistory = async (
+export interface MarketHistoryPage {
+  data: MarketDailyRecord[];
+  hasMore: boolean;
+  total: number;
+}
+
+export const fetchMarketHistoryPage = async (
   days: number | string = 480,
   beforeDate?: string
-): Promise<MarketDailyRecord[]> => {
+): Promise<MarketHistoryPage> => {
   try {
     const params = new URLSearchParams({ days: String(days) });
     if (beforeDate) {
@@ -1118,6 +1151,9 @@ export const fetchMarketHistory = async (
     if (result.success && Array.isArray(result.data)) {
       const normalized: MarketDailyRecord[] = result.data.map(normalizeMarketRecord);
       const filtered = beforeDate ? normalized.filter((r) => r.date < beforeDate) : normalized;
+      const requestedLimit =
+        days === 'all' ? Number.POSITIVE_INFINITY : Math.max(1, Number(days) || 480);
+
       // 若遠端 Worker 尚未部署支援 before 參數，導致回傳最新 480 筆而被過濾為空，自動 fallback 以 days=all 取得對應區間
       if (beforeDate && filtered.length === 0 && result.hasMore === undefined) {
         const allRes = await workerFetch(`${CLOUD_WORKER_BASE}/api/market/history?days=all`);
@@ -1126,14 +1162,37 @@ export const fetchMarketHistory = async (
           const allNorm: MarketDailyRecord[] = allJson.data.map(normalizeMarketRecord);
           const olderAll = allNorm.filter((r) => r.date < beforeDate);
           const limit = typeof days === 'number' ? days : parseInt(String(days), 10) || 480;
-          return olderAll.slice(-limit);
+          const sliced = olderAll.slice(-limit);
+          return {
+            data: sliced,
+            hasMore: olderAll.length > sliced.length,
+            total: allNorm.length,
+          };
         }
       }
-      return filtered;
+
+      const hasMore =
+        typeof result.hasMore === 'boolean'
+          ? result.hasMore
+          : days !== 'all' && filtered.length >= requestedLimit;
+
+      return {
+        data: filtered,
+        hasMore,
+        total: Number(result.total) || filtered.length,
+      };
     }
-    return [];
+    return { data: [], hasMore: false, total: 0 };
   } catch (error) {
     console.error('Error fetching market history:', error);
-    return [];
+    return { data: [], hasMore: false, total: 0 };
   }
+};
+
+export const fetchMarketHistory = async (
+  days: number | string = 480,
+  beforeDate?: string
+): Promise<MarketDailyRecord[]> => {
+  const page = await fetchMarketHistoryPage(days, beforeDate);
+  return page.data;
 };
