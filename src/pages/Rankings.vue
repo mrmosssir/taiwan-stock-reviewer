@@ -385,7 +385,7 @@ const INST_PERIODS = ['1d', '6d', '12d'] as const;
           @click="setActiveTab('inst_rankings')"
         >
           <Trophy :size="15" />
-          外投成本排行 (Top 20)
+          外投成本排行
         </button>
 
         <button
@@ -399,7 +399,7 @@ const INST_PERIODS = ['1d', '6d', '12d'] as const;
           @click="setActiveTab('major_holder_rankings')"
         >
           <Users :size="15" />
-          400張大戶增持 (Top 20)
+          400張大戶增持
         </button>
 
         <button
@@ -413,7 +413,7 @@ const INST_PERIODS = ['1d', '6d', '12d'] as const;
           @click="setActiveTab('chip_cleanliness')"
         >
           <ShieldCheck :size="15" />
-          籌碼潔淨度 (Top 20)
+          籌碼潔淨度
         </button>
 
         <button

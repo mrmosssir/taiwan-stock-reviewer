@@ -1,4 +1,4 @@
-# HANDOFF.md — StockReview (Frontend)
+# HANDOFF.md — 觀察K (Frontend)
 
 本文件為開發者與 AI Agent 交接手冊，整理目前系統架構、重要約定、常見坑點、驗證指令，以及**下一階段美股引入待辦清單**。
 
@@ -18,7 +18,7 @@
 * `src/api/`：分模組 API client（`stock.ts`、`market.ts`、`rankings.ts`、`categories.ts`、`watchlist.ts`），統一由 `src/api.ts` re-export。
 * `src/stores/`：Pinia Setup Stores（`useAuthStore`、`useWatchlistStore`）。
 * `src/composables/`：`useDarkMode.ts`（全域深淺色響應式狀態）、`useNavigation.ts`（智慧返回與捲動還原）。
-* `src/components/AppShell.vue`：統一導覽列（桌機頂部 4 主線 + ⌘K 搜尋 + 深淺色/帳號；手機 `<640px` 底部 Tab Bar）。
+* `src/components/AppShell.vue`：統一導覽殼（桌機 `lg+` 為左側固定可收合 Sidebar，含 ⌘K 搜尋、4 主線、深淺色與帳號；平板為精簡頂部列；手機 `<640px` 維持底部 Tab Bar）。
 * `src/components/KLineChart.vue`：Lightweight Charts v5 K 線與副圖元件（支援 `chartViewport.ts` 視窗位置保留與 `chartSync.ts` 多圖聯動）。
 * `src/pages/`：`Home.vue`（自選股主頁 `/`）、`Rankings.vue`（`/rankings`）、`Industries.vue`（`/industries`）、`IndustryStocks.vue`、`MarketOverview.vue`（`/market`）、`StockDetail.vue`（`/stock/:symbol`）。
 
@@ -70,7 +70,7 @@ npm run build
 ### 4.2 前端待辦項目（依建議實作順序）
 * [ ] **市場狀態管理與切換器（`useMarketStore`）**
   * 新增 `src/stores/market.ts`（管理當前市場 `'TW' | 'US'`、漲跌配色偏好 `'tw' | 'us'` 並持久化至 `localStorage`）。
-  * 在 `AppShell.vue` Header 啟用 `[🇹🇼 台股 | 🇺🇸 美股]` 膠囊切換（手機版置於頂部列右側精簡切換），並在設定／帳號區提供「美股漲跌配色切換（沿用台股紅漲綠跌／切換美股綠漲紅跌）」。
+  * 在 `AppShell.vue` 左側 Sidebar 上方（與手機版頂部列）啟用 `[🇹🇼 台股 | 🇺🇸 美股]` 膠囊切換，並在底部設定／帳號區提供「美股漲跌配色切換（沿用台股紅漲綠跌／切換美股綠漲紅跌）」。
 * [ ] **路由與快取多市場隔離**
   * 規劃美股路由命名空間（例如 `/us/rankings`、`/us/industries`、`/us/market`、`/us/stock/:symbol`，或於共頁支援 `market` 參數），避免台美股代號衝突（如純數字 vs 英文字母 ticker）與 `pageCache` 互相覆蓋。
 * [ ] **接線 `marketColors.ts` 與 `formatters.ts`**

@@ -462,7 +462,7 @@ const handleRemoveStock = (sym: string) => {
     </main>
 
     <footer class="max-w-4xl mx-auto px-4 py-8 text-center text-gray-400 dark:text-gray-500 text-xs">
-      <p>© 2026 StockReview • 資料來源：台灣證券交易所 / Cloud Stock Chooser</p>
+      <p>© 2026 觀察K • 資料來源：台灣證券交易所 / Cloud Stock Chooser</p>
     </footer>
 
     <FolderDialogModal
