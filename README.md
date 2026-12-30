@@ -42,11 +42,11 @@ StockReview 是一個現代化的台股分析 Web PWA 應用程式，搭配 **Cl
 
 ## 🛠️ 技術棧
 
-*   **Frontend**: [React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/) + [Rolldown-Vite](https://vite.dev/)
+*   **Frontend**: [Vue 3.5](https://vuejs.org/) (`<script setup lang="ts">`) + [TypeScript](https://www.typescriptlang.org/) + [Vite 8](https://vite.dev/) (Rolldown / Oxc)
+*   **State & Routing**: [Pinia 4](https://pinia.vuejs.org/) + [Vue Router 5](https://router.vuejs.org/)
 *   **Styling**: [Tailwind CSS v4](https://tailwindcss.com/)（Class-based Dark Mode 與 RWD 響應式設計）
 *   **Charts**: [Lightweight Charts v5](https://tradingview.github.io/lightweight-charts/) (TradingView)
-*   **Icons**: [Lucide React](https://lucide.dev/)
-*   **Routing**: React Router v7
+*   **Icons**: [@lucide/vue](https://lucide.dev/)
 *   **PWA**: Service Worker (`public/sw.js`，僅針對 hashed `/assets/*` 採 Cache-First，HTML 與 API 一律 Network-Only)
 
 ---
@@ -83,11 +83,14 @@ src/
 ├── api.ts                        # API barrel 匯出入口
 ├── api/                          # 分模組 API 客戶端（stock / market / rankings / categories / watchlist）
 ├── core/                         # 由 cloud-stock-chooser/src/core/ 同步之演算法引擎（不可直接修改）
-├── context/
-│   ├── AuthContext.tsx           # 會員認證與 Session 失效監聽
-│   └── WatchlistContext.tsx      # 雲端多資料夾自選股狀態管理
-├── hooks/
-│   └── useDarkMode.ts            # 深淺色主題狀態 hook
+├── stores/
+│   ├── auth.ts                   # Pinia 會員認證與 Session 失效監聽
+│   └── watchlist.ts              # Pinia 雲端多資料夾自選股狀態管理
+├── composables/
+│   ├── useDarkMode.ts            # 深淺色主題狀態 composable
+│   └── useNavigation.ts          # 智慧返回與捲動位置還原 composable
+├── router/
+│   └── index.ts                  # Vue Router 路由與權限守衛
 ├── utils/
 │   ├── chartViewport.ts          # K 線與副圖視窗區間保留引擎
 │   ├── chartSync.ts              # 多圖表十字線與時間軸同步控制器
@@ -96,21 +99,21 @@ src/
 │   ├── stockDirectory.ts         # 全市場輕量目錄快取與模糊搜尋
 │   ├── supportResistance.ts      # 支撐壓力區間演算法
 │   ├── tradingHours.ts           # 台股開休市時段與開盤寬限期守門員
-│   └── navigation.ts             # 頁面快取與捲動還原
+│   └── navigation.ts             # 記憶體頁面快取工具
 ├── components/
-│   ├── AppShell.tsx              # 統一導覽列與手機底部 Tab Bar
-│   ├── GlobalSearchModal.tsx     # 全域 ⌘K 模糊搜尋彈窗
-│   ├── FolderDialogModal.tsx     # 自選股資料夾新增/改名/刪除對話框
-│   ├── KLineChart.tsx            # TradingView K 線主圖與副圖元件
-│   ├── MarketStrategyModals.tsx  # 大盤策略說明彈窗
-│   ├── StockDetailSkeleton.tsx   # 個股詳情頁骨架畫面
+│   ├── AppShell.vue              # 統一導覽列與手機底部 Tab Bar
+│   ├── GlobalSearchModal.vue     # 全域 ⌘K 模糊搜尋彈窗
+│   ├── FolderDialogModal.vue     # 自選股資料夾新增/改名/刪除對話框
+│   ├── KLineChart.vue            # TradingView K 線主圖與副圖元件
+│   ├── MarketStrategyModals.vue  # 大盤策略說明彈窗
+│   ├── StockDetailSkeleton.vue   # 個股詳情頁骨架畫面
 │   └── stock/                    # 個股詳情頁模組（概念、籌碼、財報）
 ├── pages/
-│   ├── Home.tsx                  # 自選股主頁 (/)
-│   ├── Rankings.tsx              # 5 大選股榜單 (/rankings)
-│   ├── Industries.tsx            # 分類選股主頁 (/industries)
-│   ├── IndustryStocks.tsx        # 單一產業／概念成分股清單
-│   ├── MarketOverview.tsx        # 大盤多空總覽 (/market)
-│   └── StockDetail.tsx           # 個股詳情頁 (/stock/:symbol)
-└── App.tsx                       # 路由設定
+│   ├── Home.vue                  # 自選股主頁 (/)
+│   ├── Rankings.vue              # 5 大選股榜單 (/rankings)
+│   ├── Industries.vue            # 分類選股主頁 (/industries)
+│   ├── IndustryStocks.vue        # 單一產業／概念成分股清單
+│   ├── MarketOverview.vue        # 大盤多空總覽 (/market)
+│   └── StockDetail.vue           # 個股詳情頁 (/stock/:symbol)
+└── App.vue                       # 根元件與全域彈窗
 ```

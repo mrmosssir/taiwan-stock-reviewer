@@ -1,5 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
-import react from '@vitejs/plugin-react';
+import vue from '@vitejs/plugin-vue';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,7 +27,7 @@ function injectIconVersionPlugin(): Plugin {
       return html.replace(/__ICON_VERSION__/g, version);
     },
     closeBundle() {
-      const manifestPath = path.resolve(__dirname, 'dist/manifest.webmanifest');
+      const manifestPath = path.resolve(import.meta.dirname, 'dist/manifest.webmanifest');
       if (fs.existsSync(manifestPath)) {
         const content = fs.readFileSync(manifestPath, 'utf8');
         fs.writeFileSync(manifestPath, content.replace(/__ICON_VERSION__/g, version));
@@ -38,6 +38,6 @@ function injectIconVersionPlugin(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), injectIconVersionPlugin()],
+  plugins: [vue(), injectIconVersionPlugin()],
   base: '/taiwan-stock-reviewer/',
 });

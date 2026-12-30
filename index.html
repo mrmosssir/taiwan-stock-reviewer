@@ -22,6 +22,16 @@
     <script>
       (function () {
         try {
+          var savedTheme = localStorage.getItem('theme');
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {}
+        try {
           var redirectPath = sessionStorage.getItem('spa_redirect_path');
           if (redirectPath) {
             sessionStorage.removeItem('spa_redirect_path');
@@ -34,7 +44,7 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
