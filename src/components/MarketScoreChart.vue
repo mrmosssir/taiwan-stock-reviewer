@@ -120,22 +120,22 @@ onMounted(() => {
   chart = createChart(chartContainerRef.value, {
     layout: {
       background: { type: ColorType.Solid, color: 'transparent' },
-      textColor: dark ? '#9ca3af' : '#64748b',
+      textColor: dark ? '#8e909c' : '#6c6f7c',
     },
     width: chartContainerRef.value.clientWidth,
     height: 220,
     grid: {
-      vertLines: { color: dark ? '#1f2937' : '#f1f5f9' },
-      horzLines: { color: dark ? '#1f2937' : '#f1f5f9' },
+      vertLines: { color: dark ? '#2a2d35' : '#f1f2f6' },
+      horzLines: { color: dark ? '#2a2d35' : '#f1f2f6' },
     },
     timeScale: {
-      borderColor: dark ? '#374151' : '#e2e8f0',
+      borderColor: dark ? '#333640' : '#e2e3ea',
       timeVisible: true,
       fixRightEdge: true,
       rightOffset: 0,
     },
     rightPriceScale: {
-      borderColor: dark ? '#374151' : '#e2e8f0',
+      borderColor: dark ? '#333640' : '#e2e3ea',
       minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
       scaleMargins: {
         top: 0.1,
@@ -219,17 +219,17 @@ watch(isDarkMode, (dark) => {
   chart.applyOptions({
     layout: {
       background: { type: ColorType.Solid, color: 'transparent' },
-      textColor: dark ? '#9ca3af' : '#64748b',
+      textColor: dark ? '#8e909c' : '#6c6f7c',
     },
     grid: {
-      vertLines: { color: dark ? '#1f2937' : '#f1f5f9' },
-      horzLines: { color: dark ? '#1f2937' : '#f1f5f9' },
+      vertLines: { color: dark ? '#2a2d35' : '#f1f2f6' },
+      horzLines: { color: dark ? '#2a2d35' : '#f1f2f6' },
     },
     timeScale: {
-      borderColor: dark ? '#374151' : '#e2e8f0',
+      borderColor: dark ? '#333640' : '#e2e3ea',
     },
     rightPriceScale: {
-      borderColor: dark ? '#374151' : '#e2e8f0',
+      borderColor: dark ? '#333640' : '#e2e3ea',
       minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
     },
   });

@@ -2,15 +2,44 @@
 
 @variant dark (&:where(.dark, .dark *));
 
+/*
+ * 設計系統色票（霧面炭灰 Dark ＋ 溫潤瓷白 Light ＋ 品牌電光藍紫 Accent）
+ * 透過 Tailwind v4 @theme 全站同步套用於所有頁面、卡片、彈窗與表單
+ */
+@theme {
+  --color-gray-50: #f4f4f7;
+  --color-gray-100: #ebebef;
+  --color-gray-200: #e2e3ea;
+  --color-gray-300: #cecfd9;
+  --color-gray-400: #8e909c;
+  --color-gray-500: #6c6f7c;
+  --color-gray-600: #4c4f5a;
+  --color-gray-700: #2f323b;
+  --color-gray-800: #22242a;
+  --color-gray-900: #18191d;
+  --color-gray-950: #111216;
+
+  --color-blue-400: #6c8eff;
+  --color-blue-500: #4f73ff;
+  --color-blue-600: #3b5bfd;
+  --color-blue-700: #2e4be6;
+}
+
 html,
 body {
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: #f4f4f7;
+  color: #18191d;
 }
 
-html.dark {
+html.dark,
+html.dark body {
   color-scheme: dark;
-  background-color: #111827;
+  background-color: #18191d;
+  color: #f4f4f7;
 }
 
 .scrollbar-hide {
@@ -27,11 +56,11 @@ html.dark {
 @supports not selector(::-webkit-scrollbar) {
   .scrollbar-thin-x {
     scrollbar-width: thin;
-    scrollbar-color: rgba(156, 163, 175, 0.65) transparent;
+    scrollbar-color: rgba(142, 144, 156, 0.55) transparent;
   }
 
   .dark .scrollbar-thin-x {
-    scrollbar-color: rgba(107, 114, 128, 0.7) transparent;
+    scrollbar-color: rgba(142, 144, 156, 0.45) transparent;
   }
 }
 
@@ -41,30 +70,30 @@ html.dark {
 }
 
 .scrollbar-thin-x::-webkit-scrollbar-track {
-  background: rgba(229, 231, 235, 0.7);
+  background: rgba(226, 227, 234, 0.7);
   border-radius: 9999px;
 }
 
 .scrollbar-thin-x::-webkit-scrollbar-thumb {
-  background: rgba(156, 163, 175, 0.75);
+  background: rgba(142, 144, 156, 0.65);
   border-radius: 9999px;
   transition: background-color 0.15s ease;
 }
 
 .scrollbar-thin-x::-webkit-scrollbar-thumb:hover {
-  background: rgba(107, 114, 128, 0.95);
+  background: rgba(108, 111, 124, 0.85);
 }
 
 .dark .scrollbar-thin-x::-webkit-scrollbar-track {
-  background: rgba(55, 65, 81, 0.55);
+  background: rgba(47, 50, 59, 0.6);
 }
 
 .dark .scrollbar-thin-x::-webkit-scrollbar-thumb {
-  background: rgba(107, 114, 128, 0.75);
+  background: rgba(110, 113, 125, 0.7);
 }
 
 .dark .scrollbar-thin-x::-webkit-scrollbar-thumb:hover {
-  background: rgba(156, 163, 175, 0.95);
+  background: rgba(142, 144, 156, 0.9);
 }
 
 /* iOS / Android PWA 獨立 App 模式安全區（避免頂部動態島／瀏海與底部手勢條重疊） */

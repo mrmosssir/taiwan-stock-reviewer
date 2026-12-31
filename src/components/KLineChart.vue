@@ -598,7 +598,7 @@ const updateSubPane = () => {
       panes[0].setStretchFactor(0.72);
       panes[1].setStretchFactor(0.28);
       chart.priceScale('right', 1).applyOptions({
-        borderColor: effectiveDarkMode.value ? '#374151' : '#e2e8f0',
+        borderColor: effectiveDarkMode.value ? '#333640' : '#e2e3ea',
         minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
         scaleMargins: { top: 0.12, bottom: 0.08 },
       });
@@ -646,9 +646,9 @@ onMounted(() => {
   chart = createChart(chartContainerRef.value, {
     layout: {
       background: { type: ColorType.Solid, color: 'transparent' },
-      textColor: dark ? '#9ca3af' : '#64748b',
+      textColor: dark ? '#8e909c' : '#6c6f7c',
       panes: {
-        separatorColor: dark ? '#374151' : '#e2e8f0',
+        separatorColor: dark ? '#333640' : '#e2e3ea',
         separatorHoverColor: dark ? '#4b5563' : '#cbd5e1',
         enableResize: true,
       },
@@ -656,17 +656,17 @@ onMounted(() => {
     width: initialWidth,
     height: getResponsiveHeight(initialWidth),
     grid: {
-      vertLines: { color: dark ? '#1f2937' : '#f1f5f9' },
-      horzLines: { color: dark ? '#1f2937' : '#f1f5f9' },
+      vertLines: { color: dark ? '#2a2d35' : '#f1f2f6' },
+      horzLines: { color: dark ? '#2a2d35' : '#f1f2f6' },
     },
     timeScale: {
-      borderColor: dark ? '#374151' : '#e2e8f0',
+      borderColor: dark ? '#333640' : '#e2e3ea',
       timeVisible: true,
       fixRightEdge: true,
       rightOffset: 0,
     },
     rightPriceScale: {
-      borderColor: dark ? '#374151' : '#e2e8f0',
+      borderColor: dark ? '#333640' : '#e2e3ea',
       minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
     },
   });
@@ -756,26 +756,26 @@ watch(effectiveDarkMode, (dark) => {
   chart.applyOptions({
     layout: {
       background: { type: ColorType.Solid, color: 'transparent' },
-      textColor: dark ? '#9ca3af' : '#64748b',
+      textColor: dark ? '#8e909c' : '#6c6f7c',
       panes: {
-        separatorColor: dark ? '#374151' : '#e2e8f0',
+        separatorColor: dark ? '#333640' : '#e2e3ea',
         separatorHoverColor: dark ? '#4b5563' : '#cbd5e1',
         enableResize: true,
       },
     },
     grid: {
-      vertLines: { color: dark ? '#1f2937' : '#f1f5f9' },
-      horzLines: { color: dark ? '#1f2937' : '#f1f5f9' },
+      vertLines: { color: dark ? '#2a2d35' : '#f1f2f6' },
+      horzLines: { color: dark ? '#2a2d35' : '#f1f2f6' },
     },
-    timeScale: { borderColor: dark ? '#374151' : '#e2e8f0' },
+    timeScale: { borderColor: dark ? '#333640' : '#e2e3ea' },
     rightPriceScale: {
-      borderColor: dark ? '#374151' : '#e2e8f0',
+      borderColor: dark ? '#333640' : '#e2e3ea',
       minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
     },
   });
   if (chart.panes().length > 1) {
     chart.priceScale('right', 1).applyOptions({
-      borderColor: dark ? '#374151' : '#e2e8f0',
+      borderColor: dark ? '#333640' : '#e2e3ea',
       minimumWidth: UNIFIED_PRICE_SCALE_WIDTH,
     });
   }
