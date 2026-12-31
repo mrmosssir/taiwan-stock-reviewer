@@ -344,8 +344,8 @@ const INST_PERIODS = ['1d', '6d', '12d'] as const;
 </script>
 
 <template>
-  <AppShell active-nav="rankings" max-width-class="max-w-4xl">
-    <main class="max-w-4xl mx-auto px-3 sm:px-4 py-5 sm:py-7">
+  <AppShell active-nav="rankings" max-width-class="max-w-6xl">
+    <main class="max-w-6xl mx-auto px-3 sm:px-4 py-5 sm:py-7">
       <header class="mb-5 sm:mb-6">
         <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
           盤後量化選股與籌碼榜單

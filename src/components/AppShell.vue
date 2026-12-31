@@ -28,7 +28,7 @@ withDefaults(
     maxWidthClass?: string;
   }>(),
   {
-    maxWidthClass: 'max-w-5xl',
+    maxWidthClass: 'max-w-6xl',
   }
 );
 

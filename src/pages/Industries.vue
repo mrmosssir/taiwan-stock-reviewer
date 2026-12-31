@@ -276,8 +276,8 @@ const conceptFilterOptions = computed(() => [
 </script>
 
 <template>
-  <AppShell active-nav="industries" max-width-class="max-w-5xl">
-    <main class="max-w-5xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4">
+  <AppShell active-nav="industries" max-width-class="max-w-6xl">
+    <main class="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 text-indigo-600 dark:text-indigo-400">
           <LayoutGrid :size="20" :stroke-width="2.5" class="shrink-0" />

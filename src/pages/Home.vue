@@ -160,8 +160,8 @@ const handleRemoveStock = (sym: string) => {
 </script>
 
 <template>
-  <AppShell active-nav="watchlist" max-width-class="max-w-4xl">
-    <main class="max-w-4xl mx-auto px-3 sm:px-4 py-5 sm:py-7">
+  <AppShell active-nav="watchlist" max-width-class="max-w-6xl">
+    <main class="max-w-6xl mx-auto px-3 sm:px-4 py-5 sm:py-7">
       <header class="mb-5 sm:mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
@@ -461,7 +461,7 @@ const handleRemoveStock = (sym: string) => {
       </template>
     </main>
 
-    <footer class="max-w-4xl mx-auto px-4 py-8 text-center text-gray-400 dark:text-gray-500 text-xs">
+    <footer class="max-w-6xl mx-auto px-4 py-8 text-center text-gray-400 dark:text-gray-500 text-xs">
       <p>© 2026 觀察K • 資料來源：台灣證券交易所 / Cloud Stock Chooser</p>
     </footer>
 
